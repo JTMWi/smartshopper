@@ -65,3 +65,7 @@ select { appearance: auto; }
 .match ul { margin: 4px 0 0; padding-left: 1.1rem; }
 [hidden] { display: none !important; }
 .offers a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.finder { margin-top: 8px; }
+.finder p { margin: 0 0 4px; }
+.finder-links { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0; margin: 0; }
+.finder-links a { color: var(--accent); font-weight: 600; text-decoration: none; }

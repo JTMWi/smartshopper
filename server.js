@@ -8,6 +8,7 @@ import { buildNotifier } from './lib/notify.js';
 import { lookup, checkItem, checkAll, schedule, shopFromUrl } from './lib/checker.js';
 import { parseRule as parseRuleRaw } from './lib/alert-rules.js';
 import { compareItems } from './lib/match.js';
+import { searchLinks } from './lib/search-links.js';
 
 function parseRule(input) {
   try {
@@ -145,11 +146,12 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
     }
 
     // Another shop for an item that is already watched.
-    const om = /^\/api\/items\/(\d+)\/offers(?:\/(lookup|\d+))?$/.exec(p);
+    const om = /^\/api\/items\/(\d+)\/offers(?:\/(lookup|search|\d+))?$/.exec(p);
     if (om) {
       const item = db.getItem(Number(om[1]));
       if (!item) return send(res, 404, { error: 'Item not found' });
       const sub = om[2];
+      if (sub === 'search' && method === 'GET') return send(res, 200, { links: searchLinks(item, { fallbackCountry: env.SEARCH_COUNTRY || 'be' }) });
       if (sub === 'lookup' && method === 'POST') {
         const body = await readJson(req);
         const found = await lookupOffer(item, body);

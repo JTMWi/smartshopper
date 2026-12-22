@@ -134,6 +134,31 @@ let matchedFor = null;
 const attachId = () => Number($('#attach').value) || null;
 const formKey = () => `${attachId()}|${$('#url').value.trim()}|${$('#size').value.trim()}`;
 
+async function showFinder() {
+  const id = attachId();
+  const box = $('#finder');
+  const ul = $('#finder-links');
+  ul.replaceChildren();
+  box.hidden = true;
+  if (!id) return;
+  try {
+    const { links } = await api(`/api/items/${id}/offers/search`);
+    if (attachId() !== id || !links.length) return;
+    for (const l of links) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = `Search ${l.name}`;
+      a.title = `Searches for: ${l.query}`;
+      li.append(a);
+      ul.append(li);
+    }
+    box.hidden = false;
+  } catch {
+    // The links are a convenience; pasting a link still works.
+  }
+}
+
 function syncMode() {
   const attaching = attachId() !== null;
   $('#target-row').hidden = attaching;
@@ -236,7 +261,7 @@ $('#logout').addEventListener('click', async () => {
 
 $('#lookup').addEventListener('click', lookup);
 $('#url').addEventListener('change', lookup);
-$('#attach').addEventListener('change', () => { matchedFor = null; syncMode(); if ($('#url').value.trim()) lookup(); });
+$('#attach').addEventListener('change', () => { matchedFor = null; syncMode(); showFinder(); if ($('#url').value.trim()) lookup(); });
 $('#size').addEventListener('input', () => { if (matchedFor && matchedFor !== formKey()) { matchedFor = null; syncMode(); } });
 $('#url').addEventListener('input', () => { if (matchedFor && matchedFor !== formKey()) { matchedFor = null; syncMode(); } });
 
@@ -305,6 +330,7 @@ $('#items').addEventListener('click', async (ev) => {
     $('#attach').value = String(id);
     matchedFor = null;
     syncMode();
+    showFinder();
     $('#url').focus();
     $('#add').scrollIntoView({ block: 'start' });
     return;
