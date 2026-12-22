@@ -8,7 +8,7 @@ import { zalandoPage, bijenkorfPage, aboutYouPage, noProductPage } from '../fixt
 
 export const PASSWORD = 'ui-test-password';
 
-export async function startStack() {
+export async function startStack(envOverrides = {}, { host = '127.0.0.1' } = {}) {
   const shop = { price: '179.99', outOfStock: [] };
   const shopServer = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
@@ -27,9 +27,9 @@ export async function startStack() {
   await new Promise((r) => ntfyServer.listen(0, '127.0.0.1', r));
   const shopBase = `http://127.0.0.1:${shopServer.address().port}`;
   const notifier = buildNotifier({ NTFY_URL: `http://127.0.0.1:${ntfyServer.address().port}/dorina` });
-  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false' }, { db: openMemoryDb(), notifier, fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...envOverrides }, { db: openMemoryDb(), notifier, fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
+  await new Promise((r) => server.listen(0, host, r));
+  const base = `http://${host}:${server.address().port}`;
   return {
     base, shopBase, shop, pushes,
     stop: () => { server.close(); shopServer.close(); ntfyServer.close(); },

@@ -136,6 +136,10 @@ $('#login-form').addEventListener('submit', async (ev) => {
   try {
     await api('/api/login', { method: 'POST', body: { password: $('#password').value } });
     $('#password').value = '';
+    const s = await api('/api/session');
+    if (!s.loggedIn) {
+      return msg('#login-msg', `Password accepted, but the browser did not keep the session cookie. ${location.protocol === 'http:' ? 'On plain http, COOKIE_SECURE must be false in .env.' : 'Check that cookies are allowed for this site.'}`, 'bad');
+    }
     await init();
   } catch (e) {
     msg('#login-msg', e.message, 'bad');

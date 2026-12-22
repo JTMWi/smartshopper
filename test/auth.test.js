@@ -20,11 +20,11 @@ test('login succeeds, sets a cookie, and the session is found again', () => {
   const auth = buildAuth(db, { APP_PASSWORD: 'pw-for-test' }, { cookieSecure: true });
   const r = auth.login('1.2.3.4', 'pw-for-test');
   assert.equal(r.ok, true);
-  assert.match(r.cookie, /^sid=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/);
-  const sid = auth.sessionFrom({ headers: { cookie: `other=1; ${r.cookie.split(';')[0]}` } });
+  assert.match(r.cookie, /^smartshopper_sid=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/);
+  const sid = auth.sessionFrom({ headers: { cookie: `sid=someone-elses; other=1; ${r.cookie.split(';')[0]}` } });
   assert.ok(sid);
   assert.match(auth.logout(sid), /Max-Age=0/);
-  assert.equal(auth.sessionFrom({ headers: { cookie: `sid=${sid}` } }), null);
+  assert.equal(auth.sessionFrom({ headers: { cookie: `smartshopper_sid=${sid}` } }), null);
 });
 
 test('five wrong passwords lock the address for a while; a right one clears it', () => {
