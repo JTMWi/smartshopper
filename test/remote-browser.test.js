@@ -12,7 +12,7 @@ function fakeChromium() {
     url() { return this._url; },
     title: async () => 'Shop',
     mainFrame: () => mainFrame,
-    goto: async function (u) { log.push(['goto', u]); this._url = u; },
+    goto: async function (u) { log.push(['goto', u]); this._url = u; return { status: () => 200, text: async () => '{"ok":true}' }; },
     goBack: async () => { log.push(['back']); },
     waitForLoadState: async () => {},
     screenshot: async (o) => { log.push(['shot', o]); return Buffer.from('jpeg'); },
@@ -123,4 +123,22 @@ test('a shop that does not load is explained', async () => {
   f.page.goto = async () => { throw new Error('net::ERR_FAILED\nat stack'); };
   const rb = make(f);
   await assert.rejects(rb.open(1, 'https://www.zalando.be/'), (e) => e.status === 502 && /did not load/.test(e.message));
+});
+
+test('readData opens only About You\'s data address, in its own window, and closes Chrome when nobody browses', async () => {
+  const f = fakeChromium();
+  const rb = make(f);
+  for (const no of ['https://www.aboutyou.be/p/a/b-1', 'https://example.com/v1/products', 'http://api-cloud.aboutyou.de/v1/products', 'http://192.168.1.9/', 'nonsense']) {
+    await assert.rejects(rb.readData(no), /only reads data from About You|Not a valid address/, no);
+  }
+  assert.equal(f.log.length, 0);
+  const r = await rb.readData('https://api-cloud.aboutyou.de/v1/products/5?shopId=558');
+  assert.deepEqual(r, { status: 200, body: '{"ok":true}' });
+  assert.deepEqual(f.log.map((l) => l[0]), ['launch', 'goto', 'context.close', 'browser.close']);
+  // While someone browses, a data read leaves their Chrome running.
+  await rb.open(1, 'https://www.zalando.be/');
+  f.log.length = 0;
+  await rb.readData('https://api-cloud.aboutyou.de/v1/products/5?shopId=558');
+  assert.equal(f.log.some((l) => l[0] === 'browser.close'), false);
+  assert.equal((await rb.state(1)).open, true);
 });

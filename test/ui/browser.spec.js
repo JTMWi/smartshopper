@@ -161,3 +161,12 @@ test('Close ends the browser; the section has no accessibility violations', asyn
   await expect(page.locator('#bv-view')).toBeHidden();
   expect((await remoteText(page)).open).toBe(false);
 });
+
+test('the server Chrome can fetch a data address and hand back the JSON', async () => {
+  const r = await stack.readData(stack.shopBase + '/data.json');
+  expect(r.status).toBe(200);
+  expect(JSON.parse(r.body).seenUserAgent).toMatch(/Chrome\//);
+  expect(JSON.parse(r.body).seenUserAgent).not.toMatch(/Headless/);
+  const refused = await stack.readData(stack.shopBase + '/blocked');
+  expect(refused.status).toBe(403);
+});
