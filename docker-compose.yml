@@ -25,5 +25,13 @@ services:
       - smartshopper-data:/data
     ports:
       - "127.0.0.1:3000:3000"
+    # First check about 2 seconds after starting, then every 30 seconds.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/session').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
 volumes:
   smartshopper-data:

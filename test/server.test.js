@@ -189,3 +189,43 @@ test('scripts and styles are revalidated on every load, so an update never leave
   }
   assert.equal((await fetch(base + '/')).headers.get('cache-control'), 'no-store');
 });
+
+test('a fault on the server tells a signed-in user what failed, and a stranger nothing', async () => {
+  const db = openMemoryDb();
+  const real = db.listItems;
+  const { server } = createApp(env, { db, notifier: buildNotifier({}), fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const login = await fetch(at + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: env.APP_PASSWORD }) });
+    const c = login.headers.get('set-cookie').split(';')[0];
+    db.listItems = () => { throw new TypeError('boom in the list'); };
+    const res = await fetch(at + '/api/items', { headers: { cookie: c } });
+    const j = await res.json();
+    assert.equal(res.status, 500, j.error);
+    assert.match(j.error, /Something went wrong on the server: boom in the list/);
+    db.getSession = () => { throw new Error('secret detail'); };
+    const anon = await fetch(at + '/api/items', { headers: { cookie: c } });
+    assert.equal(anon.status, 500);
+    assert.equal((await anon.json()).error, 'Something went wrong');
+  } finally {
+    db.listItems = real;
+    server.close();
+  }
+});
+
+test('a shop that refuses or cannot be reached is named in the message', async () => {
+  // By now the stand-in shop answers 404 to everything and the earlier session is logged out.
+  const ok = await call('/api/login', { method: 'POST', body: { password: env.APP_PASSWORD } });
+  cookie = ok.headers.get('set-cookie').split(';')[0];
+  const gone = await call('/api/lookup', { method: 'POST', body: { url: `${shopBase}/missing` } });
+  assert.equal(gone.status, 502);
+  assert.equal(gone.data.error, 'Shop answered HTTP 404');
+  const item = (await call('/api/items')).data.items[0];
+  const other = await call(`/api/items/${item.id}/offers/lookup`, { method: 'POST', body: { url: `${shopBase}/missing` } });
+  assert.equal(other.status, 502);
+  assert.equal(other.data.error, 'Shop answered HTTP 404');
+  const dead = await call('/api/lookup', { method: 'POST', body: { url: 'http://127.0.0.1:1/dress' } });
+  assert.equal(dead.status, 502);
+  assert.match(dead.data.error, /Could not reach the shop/);
+});

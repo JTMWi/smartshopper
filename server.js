@@ -142,6 +142,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn, browser: !!(browserOn && remoteBrowser) });
     if (!sid) return send(res, 401, { error: 'Please sign in' });
     const uid = db.getSession(sid).user_id;
+    req.signedIn = true;
     const user = db.getUser(uid);
     /** One of this user's items, or null: other users' items are invisible. */
     const ownItem = (id) => {
@@ -308,9 +309,13 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
+      // An error that carries a status was written for Dorina ("Shop answered HTTP 403"): show it as it is.
+      // One without is a fault in this app: log it, and tell only someone signed in what it was.
       const status = e.status || 500;
-      if (status >= 500) log.error(e);
-      send(res, status, { error: status >= 500 ? 'Something went wrong' : e.message, sizes: e.sizes });
+      if (!e.status) log.error(e);
+      else if (status >= 500) log.warn(`[${req.method} ${req.url}] ${e.message}`);
+      const text = e.status ? e.message : req.signedIn ? `Something went wrong on the server: ${e.message}` : 'Something went wrong';
+      send(res, status, { error: text, sizes: e.sizes });
     });
   });
 
