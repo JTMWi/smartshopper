@@ -173,3 +173,19 @@ test('logout ends the session', async () => {
   assert.equal(r.status, 200);
   assert.equal((await call('/api/items')).status, 401);
 });
+
+test('scripts and styles are revalidated on every load, so an update never leaves an old script next to a new page', async () => {
+  for (const f of ['/app.js', '/style.css', '/lib/alert-rules.js', '/sw.js']) {
+    const r = await fetch(base + f);
+    assert.equal(r.status, 200, f);
+    assert.equal(r.headers.get('cache-control'), 'no-cache', f);
+    const etag = r.headers.get('etag');
+    assert.ok(etag, f);
+    const again = await fetch(base + f, { headers: { 'if-none-match': etag } });
+    assert.equal(again.status, 304, f);
+    assert.equal((await again.text()).length, 0);
+    const stale = await fetch(base + f, { headers: { 'if-none-match': '"old"' } });
+    assert.equal(stale.status, 200, f);
+  }
+  assert.equal((await fetch(base + '/')).headers.get('cache-control'), 'no-store');
+});

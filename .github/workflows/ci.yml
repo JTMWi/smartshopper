@@ -36,13 +36,25 @@ jobs:
           docker run -d --name smartshopper-ci -e APP_PASSWORD=ci-only-password -p 3000:3000 tracker:ci
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:3000/api/session && break; sleep 1; done
           curl -fs http://127.0.0.1:3000/api/session | grep -q loggedIn
+          # The health check itself must pass, and soon: a container stuck on "starting" fails here.
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci)" = healthy ] && break; sleep 1; done
+          docker inspect -f '{{json .State.Health}}' smartshopper-ci
+          [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci)" = healthy ]
           docker logs smartshopper-ci
+      - name: Health check follows a custom PORT
+        run: |
+          docker run -d --name smartshopper-ci-port -e APP_PASSWORD=ci-only-password -e PORT=3066 tracker:ci
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci-port)" = healthy ] && break; sleep 1; done
+          docker inspect -f '{{json .State.Health}}' smartshopper-ci-port
+          [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci-port)" = healthy ]
       - run: docker build -f Dockerfile.browser -t tracker:ci-browser .
       - name: Browser container starts and Chrome launches
         run: |
           docker run -d --name smartshopper-ci-browser --shm-size=1g -e APP_PASSWORD=ci-only-password -p 3001:3000 tracker:ci-browser
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:3001/api/session && break; sleep 1; done
           curl -fs http://127.0.0.1:3001/api/session | grep -q '"browser":true'
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci-browser)" = healthy ] && break; sleep 1; done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci-browser)" = healthy ]
           docker exec smartshopper-ci-browser node -e "import('playwright').then(async ({chromium})=>{const b=await chromium.launch();console.log('chrome',b.version());await b.close()})"
           docker logs smartshopper-ci-browser
       - name: Publish image

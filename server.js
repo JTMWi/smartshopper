@@ -62,7 +62,18 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     const file = path.normalize(path.join(root, rel));
     if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found');
     const ext = path.extname(file);
-    res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': ext === '.html' ? 'no-store' : 'public, max-age=3600', ...securityHeaders(env) });
+    // The page and its scripts must always be from the same release: after an
+    // update an old cached script next to a new page leaves buttons dead. So
+    // the browser asks every time ("no-cache") and gets a tiny 304 when
+    // nothing changed.
+    const st = fs.statSync(file);
+    const etag = `"${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
+    const headers = { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': ext === '.html' ? 'no-store' : 'no-cache', etag, ...securityHeaders(env) };
+    if (ext !== '.html' && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    res.writeHead(200, headers);
     fs.createReadStream(file).pipe(res);
   }
 
