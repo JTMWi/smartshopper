@@ -170,3 +170,18 @@ test('the server Chrome can fetch a data address and hand back the JSON', async 
   const refused = await stack.readData(stack.shopBase + '/blocked');
   expect(refused.status).toBe(403);
 });
+
+test('the picture follows the page several times a second after an action, and a wheel burst is one step', async ({ page }) => {
+  await openStandIn(page);
+  let shots = 0;
+  let inputs = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/browser/shot')) shots++; if (r.url().includes('/api/browser/input')) inputs++; });
+  const box = await page.locator('#bv-shot').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await stack.remotePage().evaluate(() => window.scrollY))).toBeGreaterThan(300);
+  expect(inputs).toBeLessThanOrEqual(3);
+  shots = 0;
+  await page.waitForTimeout(2000);
+  expect(shots).toBeGreaterThanOrEqual(5);
+});
