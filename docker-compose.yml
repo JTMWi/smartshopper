@@ -1,8 +1,8 @@
 services:
   tracker:
     build: .
-    # image: ghcr.io/jtmwi/fashionista:latest
-    container_name: fashionista
+    # image: ghcr.io/jtmwi/smartshopper:latest
+    container_name: smartshopper
     restart: unless-stopped
     env_file: .env
     environment:

@@ -1,6 +1,6 @@
 {
-  "name": "Price alerts",
-  "short_name": "Price alerts",
+  "name": "SmartShopper",
+  "short_name": "SmartShopper",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f5f2",

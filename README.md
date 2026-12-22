@@ -1,4 +1,4 @@
-# Fashionista: price alerts for clothing
+# SmartShopper: price alerts for clothing
 
 A small personal tracker. Dorina shares a product link from a shop app on her phone, sets the price she wants to pay (or the discount she wants), and gets a push notification when the shop reaches it. One container, SQLite inside, no accounts beyond a single password.
 

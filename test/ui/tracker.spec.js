@@ -7,7 +7,7 @@ test.afterAll(() => stack.stop());
 
 test('wrong password shows a message, right one opens the tracker', async ({ page }) => {
   await page.goto(stack.base + '/');
-  await expect(page.getByRole('heading', { name: 'Price alerts' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'SmartShopper' })).toBeVisible();
   await page.getByLabel('Password').fill('nope');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('#login-msg')).toHaveText('Wrong password');
