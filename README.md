@@ -1,1 +1,47 @@
-# Fashionista
+# Fashionista: price alerts for clothing
+
+A small personal tracker. Dorina shares a product link from a shop app on her phone, sets the price she wants to pay (or the discount she wants), and gets a push notification when the shop reaches it. One container, SQLite inside, no accounts beyond a single password.
+
+Shops that work in version 1: **Zalando, About You, De Bijenkorf**. Any other shop whose product page carries schema.org `Product` or `ProductGroup` data will usually work too. ASOS and Amazon are deliberately left out: their terms forbid automated reading.
+
+## How it works
+
+1. Share a product link to the app (Android share sheet once the app is installed to the home screen; iOS via a Shortcut that opens `https://<your-host>/add?url=` + the shared link; or paste the link in the form).
+2. The server fetches the page, reads the schema.org data (price, stock and barcode per size) and shows a preview.
+3. Pick a size and a target: a maximum price, a minimum discount against the price on the day you added it, or both.
+4. Every day at `CHECK_HOUR` the server re-reads every watched page. When the chosen size is in stock and the target is met, it sends one alert (ntfy push and/or email) with a link straight back to the shop. The alert re-arms if the price goes back up.
+
+## Run it
+
+```bash
+cp .env.example .env     # set APP_PASSWORD and NTFY_URL (or SMTP settings)
+docker compose up -d --build
+```
+
+The app listens on `127.0.0.1:3000`; put Pangolin (or any reverse proxy with HTTPS) in front and set `COOKIE_SECURE=true`. Data lives in the `tracker-data` volume.
+
+Without Docker: `npm ci && npm start` (Node 24; Node 22.13+ works too).
+
+### Alerts
+
+- **ntfy** (recommended for the phone): install the ntfy app, subscribe to a private topic such as `https://ntfy.sh/dorina-<random>`, and set `NTFY_URL` to that URL. With a self-hosted ntfy that needs auth, set `NTFY_TOKEN`.
+- **Email**: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `ALERT_EMAIL_TO`.
+
+`npm run check-now` runs one check of every item from the command line.
+
+## Development
+
+```bash
+npm ci
+npm run check      # syntax
+npm test           # unit and API tests (stand-in shop and ntfy servers, in-memory SQLite)
+npm run test:ui    # Playwright: phone, phone dark mode and desktop, plus an axe-core accessibility scan
+```
+
+Layout: `server.js` (HTTP, auth, routes), `lib/schema-product.js` (page data to one shape), `lib/alert-rules.js` (the only place that decides on an alert; the browser loads it too), `lib/checker.js` (daily run), `lib/notify.js`, `lib/db.js`, `public/` (the phone-first page).
+
+## Limits
+
+- Discount is measured against the price on the day the item was added, because shops do not publish the old price in their structured data.
+- One item per shop page; finding the same garment in another shop is not part of version 1.
+- If a shop changes its page or blocks the request, the item shows "check failed" with the reason, and the daily run carries on with the rest.

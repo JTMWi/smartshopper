@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5f">
+<title>Price alerts</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Price alerts</h1>
+  <button id="logout" class="link" hidden type="button">Sign out</button>
+</header>
+
+<main id="app">
+  <section id="login" hidden>
+    <form id="login-form" class="card">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+      <p class="msg" id="login-msg" role="status"></p>
+    </form>
+  </section>
+
+  <section id="tracker" hidden>
+    <details id="add" class="card">
+      <summary>Watch a new item</summary>
+      <form id="add-form">
+        <label for="url">Product link</label>
+        <input id="url" name="url" type="url" inputmode="url" placeholder="Paste the link you shared from the shop app" required>
+        <button type="button" id="lookup" class="secondary">Look up</button>
+        <div id="preview" class="preview" hidden></div>
+        <label for="size">Size <span class="hint">(leave empty for the cheapest size)</span></label>
+        <input id="size" name="size" list="sizes" autocomplete="off">
+        <datalist id="sizes"></datalist>
+        <div class="row">
+          <div>
+            <label for="targetPrice">Alert at price (€)</label>
+            <input id="targetPrice" name="targetPrice" inputmode="decimal" placeholder="e.g. 49.99">
+          </div>
+          <div>
+            <label for="minDiscount">or at discount (%)</label>
+            <input id="minDiscount" name="minDiscount" inputmode="numeric" placeholder="e.g. 30">
+          </div>
+        </div>
+        <button type="submit">Start watching</button>
+        <p class="msg" id="add-msg" role="status"></p>
+      </form>
+    </details>
+
+    <div class="toolbar">
+      <span id="count" class="hint"></span>
+      <button type="button" id="check-all" class="secondary">Check all now</button>
+    </div>
+    <p class="msg" id="list-msg" role="status"></p>
+    <ul id="items" class="items"></ul>
+    <p id="empty" class="hint" hidden>Nothing watched yet. Share a product link from a shop app, or paste one above.</p>
+    <p id="notifier-hint" class="hint" hidden>No alert channel is set up yet. Add NTFY_URL or SMTP settings to .env on the server.</p>
+  </section>
+</main>
+
+<template id="item-tpl">
+  <li class="card item">
+    <img class="thumb" alt="">
+    <div class="body">
+      <div class="title"><span class="brand"></span> <span class="name"></span></div>
+      <div class="meta"><span class="shop"></span> · <span class="size"></span></div>
+      <div class="prices">
+        <span class="now"></span>
+        <span class="target"></span>
+        <span class="status"></span>
+      </div>
+      <div class="meta checked"></div>
+      <div class="actions">
+        <a class="open" target="_blank" rel="noopener">Open shop</a>
+        <button type="button" class="link" data-action="check">Check now</button>
+        <button type="button" class="link" data-action="edit">Edit target</button>
+        <button type="button" class="link danger" data-action="delete">Remove</button>
+      </div>
+      <form class="edit" hidden>
+        <div class="row">
+          <div><label>Price (€)<input name="targetPrice" inputmode="decimal"></label></div>
+          <div><label>Discount (%)<input name="minDiscount" inputmode="numeric"></label></div>
+        </div>
+        <div class="row">
+          <button type="submit" class="secondary">Save</button>
+          <button type="button" class="link" data-action="cancel-edit">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </li>
+</template>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
