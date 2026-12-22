@@ -33,10 +33,10 @@ jobs:
       - run: docker build -t tracker:ci .
       - name: Container starts and answers
         run: |
-          docker run -d --name t -e APP_PASSWORD=ci-only-password -p 3000:3000 tracker:ci
+          docker run -d --name smartshopper-ci -e APP_PASSWORD=ci-only-password -p 3000:3000 tracker:ci
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:3000/api/session && break; sleep 1; done
           curl -fs http://127.0.0.1:3000/api/session | grep -q loggedIn
-          docker logs t
+          docker logs smartshopper-ci
       - name: Publish image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
