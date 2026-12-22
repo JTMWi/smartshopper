@@ -188,7 +188,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   loadDotEnv();
   const { server, db, notifier } = createApp(process.env);
   const port = Number(process.env.PORT || 3000);
-  server.listen(port, () => console.info(`Tracker listening on :${port}. Alerts via: ${notifier.targets.join(', ') || 'log only'}`));
+  server.listen(port, () => console.info(`SmartShopper listening on :${port}. Alerts via: ${notifier.targets.join(', ') || 'log only'}`));
   schedule(db, { notifier, log: console }, { hour: Number(process.env.CHECK_HOUR || 7) });
   setInterval(() => db.purgeSessions(), 6 * 3600 * 1000).unref();
 }

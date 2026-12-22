@@ -11,14 +11,22 @@ Shops that work in version 1: **Zalando, About You, De Bijenkorf**. Any other sh
 3. Pick a size and a target: a maximum price, a minimum discount against the price on the day you added it, or both.
 4. Every day at `CHECK_HOUR` the server re-reads every watched page. When the chosen size is in stock and the target is met, it sends one alert (ntfy push and/or email) with a link straight back to the shop. The alert re-arms if the price goes back up.
 
-## Run it
+## Install on the server
 
 ```bash
-cp .env.example .env     # set APP_PASSWORD and NTFY_URL (or SMTP settings)
+git clone https://github.com/JTMWi/smartshopper.git
+cd smartshopper
+cp .env.example .env
+nano .env                 # APP_PASSWORD, NTFY_URL; later COOKIE_SECURE=true and TRUSTED_PROXY_HOPS=1
 docker compose up -d --build
+docker compose logs -f    # "SmartShopper listening on :3000. Alerts via: ntfy"
 ```
 
-The app listens on `127.0.0.1:3000`; put Pangolin (or any reverse proxy with HTTPS) in front and set `COOKIE_SECURE=true`. Data lives in the `tracker-data` volume.
+The app listens on `127.0.0.1:3000` only. Point a Pangolin resource at that port, then set `COOKIE_SECURE=true` and `TRUSTED_PROXY_HOPS=1` in `.env` and run `docker compose up -d` again. Data lives in the `smartshopper-data` volume (`/data/tracker.sqlite` inside the container).
+
+To update: `git pull && docker compose up -d --build`. To use the image CI publishes instead of building, swap `build: .` for the `image:` line in `docker-compose.yml` (private packages need `docker login ghcr.io` first).
+
+On the phone: open the app's address in Chrome and choose "Add to home screen"; after that, Android lists SmartShopper in the share sheet of every shop app. On iPhone add it to the home screen too and create a Shortcut that opens `https://<your-host>/add?url=` followed by the shared link.
 
 Without Docker: `npm ci && npm start` (Node 24; Node 22.13+ works too).
 
