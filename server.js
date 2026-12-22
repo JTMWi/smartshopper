@@ -7,6 +7,7 @@ import { buildAuth, clientIp } from './lib/auth.js';
 import { buildNotifier } from './lib/notify.js';
 import { lookup, checkItem, checkAll, schedule, shopFromUrl } from './lib/checker.js';
 import { parseRule as parseRuleRaw } from './lib/alert-rules.js';
+import { compareItems } from './lib/match.js';
 
 function parseRule(input) {
   try {
@@ -70,6 +71,20 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
     }
   }
 
+  /** Reads the page of another shop and says how well it matches the watched item. */
+  async function lookupOffer(item, body) {
+    const wantSize = body.size || item.size || null;
+    const { product, variant, finalUrl } = await lookup(String(body.url || ''), wantSize, fetchOpts);
+    if (variant?.currency && variant.currency !== item.currency) {
+      throw Object.assign(new Error(`This shop prices in ${variant.currency}, the item is watched in ${item.currency}. I can't compare them.`), { status: 422 });
+    }
+    const match = compareItems(
+      { brand: item.brand, name: item.name, color: item.color, gtins: item.offers.map((o) => o.gtin) },
+      { brand: product.brand, name: product.name, color: product.color, gtin: variant?.gtin },
+    );
+    return { product, variant, finalUrl, match, duplicate: item.offers.some((o) => o.url === finalUrl) };
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
@@ -115,6 +130,8 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
         image: product.image,
         color: product.color,
         size: variant?.size || body.size || null,
+        gtin: variant?.gtin ?? null,
+        sku: variant?.sku ?? null,
         targetPrice: rule.targetPrice,
         minDiscount: rule.minDiscount,
         referencePrice: variant?.price ?? null,
@@ -125,6 +142,45 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
       });
       db.recordCheck(id, { price: variant?.price ?? null, available: variant?.available ?? null });
       return send(res, 201, { item: db.getItem(id) });
+    }
+
+    // Another shop for an item that is already watched.
+    const om = /^\/api\/items\/(\d+)\/offers(?:\/(lookup|\d+))?$/.exec(p);
+    if (om) {
+      const item = db.getItem(Number(om[1]));
+      if (!item) return send(res, 404, { error: 'Item not found' });
+      const sub = om[2];
+      if (sub === 'lookup' && method === 'POST') {
+        const body = await readJson(req);
+        const found = await lookupOffer(item, body);
+        return send(res, 200, { product: found.product, variant: found.variant, match: found.match, duplicate: found.duplicate });
+      }
+      if (!sub && method === 'POST') {
+        const body = await readJson(req);
+        if (body.confirmed !== true) return send(res, 400, { error: 'Please confirm that this is the same item' });
+        const found = await lookupOffer(item, body);
+        if (found.duplicate) return send(res, 409, { error: 'This link is already watched for this item' });
+        const price = found.variant?.price ?? null;
+        db.addOffer(item.id, {
+          url: found.finalUrl,
+          shop: shopFromUrl(found.finalUrl),
+          size: found.variant?.size || body.size || item.size || null,
+          gtin: found.variant?.gtin ?? null,
+          sku: found.variant?.sku ?? null,
+          lastPrice: price,
+          lastAvailable: found.variant ? found.variant.available : null,
+          lastCheckedAt: Date.now(),
+        });
+        const added = db.getItem(item.id).offers.find((o) => o.url === found.finalUrl);
+        db.recordOfferCheck(added.id, { price, available: found.variant?.available ?? null });
+        return send(res, 201, { item: db.getItem(item.id), match: found.match });
+      }
+      if (sub && /^\d+$/.test(sub) && method === 'DELETE') {
+        if (!item.offers.some((o) => o.id === Number(sub))) return send(res, 404, { error: 'Shop link not found' });
+        if (item.offers.length <= 1) return send(res, 409, { error: 'This is the only shop for this item. Remove the item instead.' });
+        db.removeOffer(item.id, Number(sub));
+        return send(res, 200, { item: db.getItem(item.id) });
+      }
     }
 
     const m = /^\/api\/items\/(\d+)(\/(check|history))?$/.exec(p);

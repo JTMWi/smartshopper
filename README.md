@@ -11,6 +11,15 @@ Shops that work in version 1: **Zalando, About You, De Bijenkorf**. Any other sh
 3. Pick a size and a target: a maximum price, a minimum discount against the price on the day you added it, or both.
 4. Every day at `CHECK_HOUR` the server re-reads every watched page. When the chosen size is in stock and the target is met, it sends one alert (ntfy push and/or email) with a link straight back to the shop. The alert re-arms if the price goes back up.
 
+### The same item in several shops
+
+Open the card of a watched item and choose **Add another shop** (or share the other shop's link and pick "Another shop for: …" in the form). The app reads the other page for the same size and compares it with what you already watch:
+
+- same barcode (GTIN) for that size: certain;
+- otherwise brand, name and colour are compared (colour words in Dutch, French, German and English count as equal): likely, possible or unlikely, with the reasons listed.
+
+Nothing is saved until you press **Yes, this is the same item**. After that every daily check reads every shop. Each shop alerts on its own when its price for your size is in stock and reaches your target price, or your discount measured against the price when you added the item, and the alert links to that shop. A failed check at one shop only shows on that shop. Shops are never searched automatically: some block automated search pages, so you add the link yourself.
+
 ## Install on the server
 
 ```bash
@@ -51,5 +60,5 @@ Layout: `server.js` (HTTP, auth, routes), `lib/schema-product.js` (page data to 
 ## Limits
 
 - Discount is measured against the price on the day the item was added, because shops do not publish the old price in their structured data.
-- One item per shop page; finding the same garment in another shop is not part of version 1.
+- Other shops are added by link, not found automatically. The other shop must use the same currency, and its size label must match (for example 36 at both) or you give the size it uses.
 - If a shop changes its page or blocks the request, the item shows "check failed" with the reason, and the daily run carries on with the rest.

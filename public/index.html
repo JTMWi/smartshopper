@@ -30,6 +30,10 @@
     <details id="add" class="card">
       <summary>Watch a new item</summary>
       <form id="add-form">
+        <div id="attach-row" hidden>
+          <label for="attach">What is this link?</label>
+          <select id="attach" name="attach"><option value="">A new item</option></select>
+        </div>
         <label for="url">Product link</label>
         <input id="url" name="url" type="url" inputmode="url" placeholder="Paste the link you shared from the shop app" required>
         <button type="button" id="lookup" class="secondary">Look up</button>
@@ -37,7 +41,8 @@
         <label for="size">Size <span class="hint">(leave empty for the cheapest size)</span></label>
         <input id="size" name="size" list="sizes" autocomplete="off">
         <datalist id="sizes"></datalist>
-        <div class="row">
+        <div id="match" class="match" hidden></div>
+        <div class="row" id="target-row">
           <div>
             <label for="targetPrice">Alert at price (€)</label>
             <input id="targetPrice" name="targetPrice" inputmode="decimal" placeholder="e.g. 49.99">
@@ -47,7 +52,7 @@
             <input id="minDiscount" name="minDiscount" inputmode="numeric" placeholder="e.g. 30">
           </div>
         </div>
-        <button type="submit">Start watching</button>
+        <button type="submit" id="submit-add">Start watching</button>
         <p class="msg" id="add-msg" role="status"></p>
       </form>
     </details>
@@ -69,6 +74,7 @@
     <div class="body">
       <div class="title"><span class="brand"></span> <span class="name"></span></div>
       <div class="meta"><span class="shop"></span> · <span class="size"></span></div>
+      <ul class="offers" aria-label="Shops"></ul>
       <div class="prices">
         <span class="now"></span>
         <span class="target"></span>
@@ -77,6 +83,7 @@
       <div class="meta checked"></div>
       <div class="actions">
         <a class="open" target="_blank" rel="noopener">Open shop</a>
+        <button type="button" class="link" data-action="add-shop">Add another shop</button>
         <button type="button" class="link" data-action="check">Check now</button>
         <button type="button" class="link" data-action="edit">Edit target</button>
         <button type="button" class="link danger" data-action="delete">Remove</button>

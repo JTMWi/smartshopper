@@ -4,13 +4,16 @@ import http from 'node:http';
 import { createApp } from '../server.js';
 import { openMemoryDb } from '../lib/db.js';
 import { buildNotifier } from '../lib/notify.js';
-import { zalandoPage, bijenkorfPage, noProductPage } from './fixtures/pages.js';
+import { zalandoPage, bijenkorfPage, dressElsewherePage, sandroElsewherePage, noProductPage } from './fixtures/pages.js';
 
 // Stand-in shop: serves fixture pages whose price we can change between checks.
-const shop = { price: '179.99', outOfStock: [] };
+const shop = { price: '179.99', outOfStock: [], otherPrice: '169.99', otherOutOfStock: [] };
 const shopServer = http.createServer((req, res) => {
   res.setHeader('content-type', 'text/html');
   if (req.url.startsWith('/dress')) return res.end(zalandoPage({ price: shop.price, outOfStock: shop.outOfStock }));
+  if (req.url.startsWith('/other-dress')) return res.end(dressElsewherePage({ price: shop.otherPrice, outOfStock: shop.otherOutOfStock }));
+  if (req.url.startsWith('/nogtin-dress')) return res.end(dressElsewherePage({ gtins: false }));
+  if (req.url.startsWith('/other-sandro')) return res.end(sandroElsewherePage());
   if (req.url.startsWith('/sandro')) return res.end(bijenkorfPage({ price: 265 }));
   if (req.url.startsWith('/missing')) { res.statusCode = 404; return res.end('no'); }
   res.end(noProductPage);
