@@ -1,0 +1,27 @@
+{
+  "name": "smartshopper",
+  "version": "0.1.0",
+  "description": "Personal price and discount tracker for clothing items shared from shop apps",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && for f in lib/*.js scripts/*.js test/*.js; do node --check \"$f\" || exit 1; done",
+    "test": "node --test \"test/*.test.js\"",
+    "check-now": "node scripts/check-now.js",
+    "test:ui": "playwright test",
+    "test:all": "npm run check && npm test && npm run test:ui"
+  },
+  "dependencies": {
+    "nodemailer": "^7.0.0"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.63.0"
+  }
+}

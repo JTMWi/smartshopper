@@ -1,0 +1,202 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb } from './lib/db.js';
+import { buildAuth, clientIp } from './lib/auth.js';
+import { buildNotifier } from './lib/notify.js';
+import { lookup, checkItem, checkAll, schedule, shopFromUrl } from './lib/checker.js';
+import { parseRule as parseRuleRaw } from './lib/alert-rules.js';
+
+function parseRule(input) {
+  try {
+    return parseRuleRaw(input);
+  } catch (e) {
+    throw Object.assign(e, { status: 400 });
+  }
+}
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function createApp(env = process.env, { db, notifier, fetchOpts, log = console } = {}) {
+  db ??= openDb(env.DATA_DIR || './data');
+  notifier ??= buildNotifier(env, { log });
+  const auth = buildAuth(db, env, { cookieSecure: env.COOKIE_SECURE === 'true' });
+  const hops = Number(env.TRUSTED_PROXY_HOPS || 0);
+  const publicDir = path.join(__dirname, 'public');
+  const libDir = path.join(__dirname, 'lib');
+
+  const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
+  function send(res, status, body, headers = {}) {
+    const isJson = body !== null && typeof body === 'object' && !Buffer.isBuffer(body);
+    const payload = isJson ? JSON.stringify(body) : body;
+    res.writeHead(status, {
+      'content-type': isJson ? 'application/json; charset=utf-8' : headers['content-type'] || 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+      ...securityHeaders(env),
+      ...headers,
+    });
+    res.end(payload);
+  }
+
+  function serveStatic(req, res, urlPath) {
+    let rel = urlPath === '/' ? '/index.html' : urlPath;
+    let root = publicDir;
+    if (rel.startsWith('/lib/')) {
+      root = libDir;
+      rel = rel.slice(4);
+    }
+    const file = path.normalize(path.join(root, rel));
+    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found');
+    const ext = path.extname(file);
+    res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': ext === '.html' ? 'no-store' : 'public, max-age=3600', ...securityHeaders(env) });
+    fs.createReadStream(file).pipe(res);
+  }
+
+  async function readJson(req) {
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > 64 * 1024) throw Object.assign(new Error('Body too large'), { status: 413 });
+      chunks.push(c);
+    }
+    if (!chunks.length) return {};
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      throw Object.assign(new Error('Invalid JSON'), { status: 400 });
+    }
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    const method = req.method;
+
+    // Public: static files and login.
+    if (method === 'GET' && (p === '/' || p === '/add' || p.startsWith('/lib/') || /\.(js|css|webmanifest|svg|png)$/.test(p))) {
+      return serveStatic(req, res, p === '/add' ? '/' : p);
+    }
+    if (p === '/api/login' && method === 'POST') {
+      const body = await readJson(req);
+      const r = auth.login(clientIp(req, hops), body.password);
+      if (!r.ok) return send(res, r.status, { error: r.error });
+      return send(res, 200, { ok: true }, { 'set-cookie': r.cookie });
+    }
+
+    const sid = auth.sessionFrom(req);
+    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: notifier.targets });
+    if (!sid) return send(res, 401, { error: 'Please sign in' });
+
+    // CSRF: every state-changing call must carry the custom header.
+    if (method !== 'GET' && req.headers['x-requested-with'] !== 'tracker') return send(res, 403, { error: 'Missing request header' });
+
+    if (p === '/api/logout' && method === 'POST') return send(res, 200, { ok: true }, { 'set-cookie': auth.logout(sid) });
+
+    if (p === '/api/items' && method === 'GET') return send(res, 200, { items: db.listItems() });
+
+    if (p === '/api/lookup' && method === 'POST') {
+      const body = await readJson(req);
+      const { product, variant } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
+      return send(res, 200, { product, variant });
+    }
+
+    if (p === '/api/items' && method === 'POST') {
+      const body = await readJson(req);
+      const rule = parseRule(body);
+      const { product, variant, finalUrl } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
+      const id = db.insertItem({
+        url: finalUrl,
+        shop: shopFromUrl(finalUrl),
+        name: product.name,
+        brand: product.brand,
+        image: product.image,
+        color: product.color,
+        size: variant?.size || body.size || null,
+        targetPrice: rule.targetPrice,
+        minDiscount: rule.minDiscount,
+        referencePrice: variant?.price ?? null,
+        currency: variant?.currency || 'EUR',
+        lastPrice: variant?.price ?? null,
+        lastAvailable: variant ? variant.available : null,
+        lastCheckedAt: Date.now(),
+      });
+      db.recordCheck(id, { price: variant?.price ?? null, available: variant?.available ?? null });
+      return send(res, 201, { item: db.getItem(id) });
+    }
+
+    const m = /^\/api\/items\/(\d+)(\/(check|history))?$/.exec(p);
+    if (m) {
+      const id = Number(m[1]);
+      const item = db.getItem(id);
+      if (!item) return send(res, 404, { error: 'Item not found' });
+      if (!m[3] && method === 'PATCH') {
+        const body = await readJson(req);
+        const rule = parseRule({ targetPrice: body.targetPrice ?? item.targetPrice, minDiscount: body.minDiscount ?? item.minDiscount });
+        try {
+          const updated = db.updateItem(id, { ...rule, size: body.size === undefined ? undefined : body.size || null }, body.version);
+          return send(res, 200, { item: updated });
+        } catch (e) {
+          if (e.status === 409) return send(res, 409, { error: e.message, item: e.current });
+          throw e;
+        }
+      }
+      if (!m[3] && method === 'DELETE') {
+        db.deleteItem(id);
+        return send(res, 200, { ok: true });
+      }
+      if (m[3] === 'check' && method === 'POST') {
+        const r = await checkItem(db, item, { notifier, fetchOpts, log });
+        return send(res, 200, { result: { price: r.price, available: r.available, hit: r.hit, reason: r.reason, alerted: r.alerted, error: r.error }, item: db.getItem(id) });
+      }
+      if (m[3] === 'history' && method === 'GET') return send(res, 200, { history: db.history(id) });
+    }
+
+    if (p === '/api/check' && method === 'POST') {
+      const results = await checkAll(db, { notifier, fetchOpts, log });
+      return send(res, 200, { checked: results.length, alerts: results.filter((r) => r.alerted).length, errors: results.filter((r) => r.error).length });
+    }
+
+    return send(res, 404, { error: 'Not found' });
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      const status = e.status || 500;
+      if (status >= 500) log.error(e);
+      send(res, status, { error: status >= 500 ? 'Something went wrong' : e.message, sizes: e.sizes });
+    });
+  });
+
+  return { server, db, notifier, auth };
+}
+
+function securityHeaders(env) {
+  const h = {
+    'content-security-policy': "default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+  };
+  if (env.COOKIE_SECURE === 'true') h['strict-transport-security'] = 'max-age=31536000';
+  return h;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  loadDotEnv();
+  const { server, db, notifier } = createApp(process.env);
+  const port = Number(process.env.PORT || 3000);
+  server.listen(port, () => console.info(`Tracker listening on :${port}. Alerts via: ${notifier.targets.join(', ') || 'log only'}`));
+  schedule(db, { notifier, log: console }, { hour: Number(process.env.CHECK_HOUR || 7) });
+  setInterval(() => db.purgeSessions(), 6 * 3600 * 1000).unref();
+}
+
+export function loadDotEnv(file = path.join(__dirname, '.env')) {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+}

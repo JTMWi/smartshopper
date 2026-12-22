@@ -1,0 +1,44 @@
+// Each UI test file starts its own app server on a fresh in-memory database
+// plus a stand-in shop and a stand-in ntfy, so files can run in parallel.
+import http from 'node:http';
+import { createApp } from '../../server.js';
+import { openMemoryDb } from '../../lib/db.js';
+import { buildNotifier } from '../../lib/notify.js';
+import { zalandoPage, bijenkorfPage, aboutYouPage, noProductPage } from '../fixtures/pages.js';
+
+export const PASSWORD = 'ui-test-password';
+
+export async function startStack() {
+  const shop = { price: '179.99', outOfStock: [] };
+  const shopServer = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url.startsWith('/dress')) return res.end(zalandoPage({ price: shop.price, outOfStock: shop.outOfStock }));
+    if (req.url.startsWith('/sandro')) return res.end(bijenkorfPage());
+    if (req.url.startsWith('/jeans')) return res.end(aboutYouPage());
+    res.end(noProductPage);
+  });
+  const pushes = [];
+  const ntfyServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => { pushes.push(JSON.parse(body)); res.end('{}'); });
+  });
+  await new Promise((r) => shopServer.listen(0, '127.0.0.1', r));
+  await new Promise((r) => ntfyServer.listen(0, '127.0.0.1', r));
+  const shopBase = `http://127.0.0.1:${shopServer.address().port}`;
+  const notifier = buildNotifier({ NTFY_URL: `http://127.0.0.1:${ntfyServer.address().port}/dorina` });
+  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false' }, { db: openMemoryDb(), notifier, fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    base, shopBase, shop, pushes,
+    stop: () => { server.close(); shopServer.close(); ntfyServer.close(); },
+  };
+}
+
+export async function signIn(page, base) {
+  await page.goto(base + '/');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Check all now' }).waitFor();
+}

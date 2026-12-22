@@ -1,0 +1,17 @@
+services:
+  tracker:
+    build: .
+    # image: ghcr.io/jtmwi/smartshopper:latest
+    container_name: smartshopper
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      COOKIE_SECURE: "true"
+      TRUSTED_PROXY_HOPS: "1"
+    volumes:
+      - tracker-data:/data
+    ports:
+      - "127.0.0.1:3000:3000"
+volumes:
+  tracker-data:
