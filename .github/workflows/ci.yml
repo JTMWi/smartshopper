@@ -57,6 +57,24 @@ jobs:
           [ "$(docker inspect -f '{{.State.Health.Status}}' smartshopper-ci-browser)" = healthy ]
           docker exec smartshopper-ci-browser node -e "import('playwright').then(async ({chromium})=>{const b=await chromium.launch();console.log('chrome',b.version());await b.close()})"
           docker logs smartshopper-ci-browser
+      - name: Both images run as the same user and share one data volume
+        run: |
+          [ "$(docker run --rm tracker:ci id -u)" = 1000 ]
+          [ "$(docker run --rm tracker:ci-browser id -u)" = 1000 ]
+          # Switching image must not lock the database: plain image first, then the browser image on the same volume, then back.
+          docker run -d --name vol-a -v smartshopper-ci-data:/data -e APP_PASSWORD=ci-only-password tracker:ci
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' vol-a)" = healthy ] && break; sleep 1; done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' vol-a)" = healthy ]
+          docker rm -f vol-a
+          docker run -d --name vol-b --shm-size=1g -v smartshopper-ci-data:/data -e APP_PASSWORD=ci-only-password tracker:ci-browser
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' vol-b)" = healthy ] && break; sleep 1; done
+          docker logs vol-b
+          [ "$(docker inspect -f '{{.State.Health.Status}}' vol-b)" = healthy ]
+          docker exec vol-b node -e "require('node:fs').writeFileSync('/data/write-test','ok')"
+          docker rm -f vol-b
+          docker run -d --name vol-c -v smartshopper-ci-data:/data -e APP_PASSWORD=ci-only-password tracker:ci
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' vol-c)" = healthy ] && break; sleep 1; done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' vol-c)" = healthy ]
       - name: Publish image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
