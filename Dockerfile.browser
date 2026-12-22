@@ -11,8 +11,12 @@ COPY server.js ./
 COPY lib ./lib
 COPY public ./public
 COPY scripts ./scripts
-RUN mkdir -p /data && chown pwuser:pwuser /data
-USER pwuser
+# Run as user id 1000, the same id the plain image uses ("node"), so a data
+# volume written by one image can be written by the other. In this base
+# image id 1000 is "ubuntu"; "pwuser" is 1001 and could not write the database.
+ENV HOME=/home/ubuntu
+RUN mkdir -p /data && chown 1000:1000 /data
+USER 1000:1000
 VOLUME ["/data"]
 EXPOSE 3000
 # Health: the first check runs 2 s after start (start-interval, Docker 25+), so

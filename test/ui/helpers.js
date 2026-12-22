@@ -14,6 +14,7 @@ export async function startStack(envOverrides = {}, { host = '127.0.0.1', browse
   const shopServer = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
     if (req.url.startsWith('/browse')) return res.end(`<!doctype html><html><head><title>Stand-in shop</title><style>body{font:20px sans-serif;margin:0}a,input{display:block;height:80px;line-height:80px;width:100%;font-size:24px}#out{height:60px}.tall{height:2000px}</style></head><body><a id="dress" href="/other-dress">Green dress</a><input id="q" aria-label="Search"><div id="out"></div><a id="away" href="https://example.com/">Leave the shop</a><div class="tall"></div><p id="bottom">Bottom of the page</p><script>q.addEventListener('keydown',e=>{if(e.key==='Enter')out.textContent='Searched: '+q.value})</script></body></html>`);
+    if (req.url.startsWith('/data.json')) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ seenUserAgent: req.headers['user-agent'] })); }
     if (req.url.startsWith('/blocked')) { res.statusCode = 403; return res.end('Access denied'); }
     if (req.url.startsWith('/dress')) return res.end(zalandoPage({ price: shop.price, outOfStock: shop.outOfStock }));
     if (req.url.startsWith('/odd-dress')) return res.end(dressElsewherePage({ gtins: false, name: 'Wollen trui', brand: 'Other', color: 'rood' }));
@@ -41,6 +42,7 @@ export async function startStack(envOverrides = {}, { host = '127.0.0.1', browse
   return {
     base, shopBase, shop, pushes,
     remotePage: () => remoteBrowser.pageOf(1),
+    readData: (u) => remoteBrowser.readData(u),
     stop: async () => { await remoteBrowser?.shutdown(); server.close(); shopServer.close(); ntfyServer.close(); },
   };
 }

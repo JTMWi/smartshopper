@@ -33,6 +33,8 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
   // About You's storefront API is unofficial: one switch turns off every use of it.
   const aboutYouOn = env.ABOUTYOU_API !== 'false';
   fetchOpts = aboutYouOn ? fetchOpts : { ...fetchOpts, aboutYouApi: false };
+  // About You turns away plain server requests; with the in-app browser on, its Chrome asks instead.
+  if (browserOn && remoteBrowser && !fetchOpts?.aboutYouBrowser) fetchOpts = { ...fetchOpts, aboutYouBrowser: (u) => remoteBrowser.readData(u) };
   const auth = buildAuth(db, env, { cookieSecure: env.COOKIE_SECURE === 'true' });
   const hops = Number(env.TRUSTED_PROXY_HOPS || 0);
   const publicDir = path.join(__dirname, 'public');
@@ -232,7 +234,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
         const fallbackCountry = env.SEARCH_COUNTRY || 'be';
         const links = linksFor(item, { fallbackCountry });
         try {
-          const found = await finder(item, { fallbackCountry, aboutYou: aboutYouOn, braveKey: env.BRAVE_API_KEY, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
+          const found = await finder(item, { fallbackCountry, aboutYou: aboutYouOn, braveKey: env.BRAVE_API_KEY, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase, viaBrowser: fetchOpts?.aboutYouBrowser } });
           return send(res, 200, { links, candidates: found.candidates, note: found.note });
         } catch (e) {
           log.warn(`[finder] ${e.message}`);
@@ -319,7 +321,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     });
   });
 
-  return { server, db, notifier, auth, remoteBrowser };
+  return { server, db, notifier, auth, remoteBrowser, fetchOpts };
 }
 
 function securityHeaders(env) {
@@ -335,10 +337,11 @@ function securityHeaders(env) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   loadDotEnv();
-  const { server, db, notifier } = createApp(process.env);
+  const { server, db, notifier, fetchOpts } = createApp(process.env);
   const port = Number(process.env.PORT || 3000);
   server.listen(port, () => console.info(`SmartShopper listening on :${port}. Alerts via: ${notifier.targets.join(', ') || 'log only'}`));
-  schedule(db, { notifier, log: console }, { hour: Number(process.env.CHECK_HOUR || 7) });
+  // The daily check reads shops the same way a lookup does (About You switch, Chrome fallback).
+  schedule(db, { notifier, fetchOpts, log: console }, { hour: Number(process.env.CHECK_HOUR || 7) });
   setInterval(() => db.purgeSessions(), 6 * 3600 * 1000).unref();
 }
 

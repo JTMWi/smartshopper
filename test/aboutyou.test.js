@@ -137,3 +137,22 @@ test('odd answers about sizes never crash the reader', async () => {
     await assert.rejects(getProduct(1, 'nl', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ id: 1, attributes: null, images: null, variants }) }) }), /listed no sizes/);
   }
 });
+
+test('a refused plain request is asked once more through the server Chrome, when there is one', async () => {
+  const refused = async () => ({ ok: false, status: 403, json: async () => ({}) });
+  const seen = [];
+  const viaBrowser = async (url) => { seen.push(url); return { status: 200, body: JSON.stringify({ entities: [{ id: 9, attributes: { name: { values: { label: 'Shirt Pia' } }, brand: { values: { label: 'Cecil' } } } }] }) }; };
+  const found = await findByEan('4064901341870', 'be', { fetchImpl: refused, viaBrowser });
+  assert.equal(found[0].name, 'Shirt Pia');
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /^https:\/\/api-cloud\.aboutyou\.de\/v1\/products\?shopId=558&filters%5Bean%5D=4064901341870/);
+  // A plain request that works never touches the browser.
+  const fine = async () => ({ ok: true, status: 200, json: async () => ({ entities: [] }) });
+  await findByEan('1', 'be', { fetchImpl: fine, viaBrowser });
+  assert.equal(seen.length, 1);
+  // Refused there too, or a robot check page instead of data: said plainly, marked as a refusal, nothing more tried.
+  await assert.rejects(findByEan('1', 'be', { fetchImpl: refused, viaBrowser: async () => ({ status: 403, body: 'no' }) }), (e) => e.refused === true && /also through its Chrome \(HTTP 403\)/.test(e.message));
+  await assert.rejects(findByEan('1', 'be', { fetchImpl: refused, viaBrowser: async () => ({ status: 200, body: '<html>Just a moment</html>' }) }), (e) => e.refused === true && /check for robots/.test(e.message));
+  await assert.rejects(findByEan('1', 'be', { fetchImpl: refused, viaBrowser: async () => ({ status: 500, body: '' }) }), (e) => e.refused === false && /HTTP 500/.test(e.message));
+  await assert.rejects(findByEan('1', 'be', { fetchImpl: refused, viaBrowser: async () => { throw new Error('Chrome could not start'); } }), /Could not reach About You: Chrome could not start/);
+});

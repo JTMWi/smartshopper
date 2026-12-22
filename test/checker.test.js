@@ -78,3 +78,12 @@ test('schedule arms the next run at the configured hour and runs soon when the l
   schedule(db, {}, { hour: 23, setTimeoutImpl, now, log: quiet });
   assert.equal(timers.at(-1), 13.5 * 3600 * 1000);
 });
+
+test('an About You refusal is not blamed on the link; the server Chrome is used when given', async () => {
+  const refused = async () => new Response('no', { status: 403 });
+  await assert.rejects(lookup('https://www.aboutyou.be/p/cecil/shirt-pia-323', null, { fetchImpl: refused }), (e) => e.status === 502 && /refused the request from this server \(HTTP 403\)\. The link itself may be fine/.test(e.message) && !/Is it a product page/.test(e.message));
+  const body = JSON.stringify({ id: 323, attributes: { name: { values: { label: 'Shirt Pia' } }, brand: { values: { label: 'Cecil' } } }, variants: [{ id: 1, price: { withTax: 1999 }, stock: { quantity: 3 }, attributes: { size: { values: { label: 'M' } } } }] });
+  const { product, variant } = await lookup('https://www.aboutyou.be/p/cecil/shirt-pia-323', 'M', { fetchImpl: refused, aboutYouBrowser: async () => ({ status: 200, body }) });
+  assert.equal(product.name, 'Shirt Pia');
+  assert.equal(variant.price, 19.99);
+});
