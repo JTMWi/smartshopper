@@ -11,6 +11,22 @@ Shops that work in version 1: **Zalando, About You, De Bijenkorf**. Any other sh
 3. Pick a size and a target: a maximum price, a minimum discount against the price on the day you added it, or both.
 4. Every day at `CHECK_HOUR` the server re-reads every watched page. When the chosen size is in stock and the target is met, it sends one alert (ntfy push and/or email) with a link straight back to the shop. The alert re-arms if the price goes back up.
 
+### The same item in several shops
+
+Open the card of a watched item and choose **Add another shop** (or share the other shop's link and pick "Another shop for: …" in the form). The app reads the other page for the same size and compares it with what you already watch:
+
+- same barcode (GTIN) for that size: certain;
+- otherwise brand, name and colour are compared (colour words in Dutch, French, German and English count as equal): likely, possible or unlikely, with the reasons listed.
+
+Nothing is saved until you press **Yes, this is the same item**. After that every daily check reads every shop. Each shop alerts on its own when its price for your size is in stock and reaches your target price, or your discount measured against the price when you added the item, and the alert links to that shop. A failed check at one shop only shows on that shop. **A link that matches something you already track.** When you share or paste a link for a new item, the app compares it with your tracked items (same barcode, or brand, name and colour). If one fits, a box offers "Add as another shop" with one tap; you still confirm the comparison before anything is saved.
+
+**Finding the item at the other shops.** In the same form the app offers:
+
+- *About You, found for you.* About You's storefront API can be asked for a barcode. If the item you watch has a barcode (Zalando and About You both publish one per size), the same barcode at About You is shown as a certain match; otherwise look-alikes by brand and name are shown. Pick one with "Check this one", then confirm as above.
+- *Search links* for Zalando, About You and De Bijenkorf, filled in with brand and model. Zalando and De Bijenkorf refuse automated search pages and De Bijenkorf publishes no barcode, so you open the search, find the item and share its link back.
+
+About You product pages contain no product data in their HTML, so About You links are read through that same storefront API, both when you add them and in the daily check. The API is unofficial: if it ever stops answering, the item shows "check failed" for that shop only. Run `npm run probe-aboutyou -- <About You product link>` once on the server to see the sizes, barcodes and prices as the app reads them, and compare with the page. Zalando and De Bijenkorf are read from the server's own (home) connection; they answer 403 to datacenter addresses.
+
 ## Install on the server
 
 ```bash
@@ -51,5 +67,5 @@ Layout: `server.js` (HTTP, auth, routes), `lib/schema-product.js` (page data to 
 ## Limits
 
 - Discount is measured against the price on the day the item was added, because shops do not publish the old price in their structured data.
-- One item per shop page; finding the same garment in another shop is not part of version 1.
+- Other shops are added by link, not found automatically. The other shop must use the same currency, and its size label must match (for example 36 at both) or you give the size it uses.
 - If a shop changes its page or blocks the request, the item shows "check failed" with the reason, and the daily run carries on with the rest.

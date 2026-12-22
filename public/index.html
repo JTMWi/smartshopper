@@ -30,14 +30,29 @@
     <details id="add" class="card">
       <summary>Watch a new item</summary>
       <form id="add-form">
+        <div id="attach-row" hidden>
+          <label for="attach">What is this link?</label>
+          <select id="attach" name="attach"><option value="">A new item</option></select>
+          <div id="finder" class="finder" hidden>
+            <ul id="finder-candidates" class="candidates"></ul>
+            <p id="finder-note" class="hint"></p>
+            <p class="hint">Or find it yourself at another shop, then share that product link back to SmartShopper:</p>
+            <ul id="finder-links" class="finder-links"></ul>
+          </div>
+        </div>
         <label for="url">Product link</label>
         <input id="url" name="url" type="url" inputmode="url" placeholder="Paste the link you shared from the shop app" required>
-        <button type="button" id="lookup" class="secondary">Look up</button>
+        <div class="row2">
+          <button type="button" id="paste" class="secondary">Paste link</button>
+          <button type="button" id="lookup" class="secondary">Look up</button>
+        </div>
         <div id="preview" class="preview" hidden></div>
+        <div id="similar" class="similar" hidden></div>
         <label for="size">Size <span class="hint">(leave empty for the cheapest size)</span></label>
         <input id="size" name="size" list="sizes" autocomplete="off">
         <datalist id="sizes"></datalist>
-        <div class="row">
+        <div id="match" class="match" hidden></div>
+        <div class="row" id="target-row">
           <div>
             <label for="targetPrice">Alert at price (€)</label>
             <input id="targetPrice" name="targetPrice" inputmode="decimal" placeholder="e.g. 49.99">
@@ -47,7 +62,7 @@
             <input id="minDiscount" name="minDiscount" inputmode="numeric" placeholder="e.g. 30">
           </div>
         </div>
-        <button type="submit">Start watching</button>
+        <button type="submit" id="submit-add">Start watching</button>
         <p class="msg" id="add-msg" role="status"></p>
       </form>
     </details>
@@ -59,6 +74,12 @@
     <p class="msg" id="list-msg" role="status"></p>
     <ul id="items" class="items"></ul>
     <p id="empty" class="hint" hidden>Nothing watched yet. Share a product link from a shop app, or paste one above.</p>
+    <section id="push" class="card" hidden>
+      <strong>Alerts on this phone</strong>
+      <p id="push-text" class="hint"></p>
+      <button type="button" id="push-toggle" class="secondary">Turn on alerts</button>
+      <p class="hint"><a href="/shortcut">How to share from a shop app on iPhone</a></p>
+    </section>
     <p id="notifier-hint" class="hint" hidden>No alert channel is set up yet. Add NTFY_URL or SMTP settings to .env on the server.</p>
   </section>
 </main>
@@ -69,6 +90,7 @@
     <div class="body">
       <div class="title"><span class="brand"></span> <span class="name"></span></div>
       <div class="meta"><span class="shop"></span> · <span class="size"></span></div>
+      <ul class="offers" aria-label="Shops"></ul>
       <div class="prices">
         <span class="now"></span>
         <span class="target"></span>
@@ -77,6 +99,7 @@
       <div class="meta checked"></div>
       <div class="actions">
         <a class="open" target="_blank" rel="noopener">Open shop</a>
+        <button type="button" class="link" data-action="add-shop">Add another shop</button>
         <button type="button" class="link" data-action="check">Check now</button>
         <button type="button" class="link" data-action="edit">Edit target</button>
         <button type="button" class="link danger" data-action="delete">Remove</button>

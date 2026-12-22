@@ -73,6 +73,7 @@ function render() {
     else if (it.lastAvailable === false) { st.textContent = 'sold out'; st.className = 'status muted'; }
     else if (verdict.hit) { st.textContent = it.alertedAt ? 'alerted' : 'at target'; st.className = 'status good'; }
     else { const d = discountPercent(it.referencePrice, it.lastPrice); st.textContent = d > 0 ? `${d}% off` : 'watching'; st.className = 'status'; }
+    renderOffers(li, it);
     $('.checked', li).textContent = `Checked ${timeAgo(it.lastCheckedAt)}${it.lastError ? ': ' + it.lastError : ''}`;
     $('.open', li).href = it.url;
     const form = $('.edit', li);
@@ -82,10 +83,154 @@ function render() {
   }
 }
 
+function renderOffers(li, it) {
+  const ul = $('.offers', li);
+  ul.replaceChildren();
+  ul.hidden = it.offers.length < 2;
+  if (it.offers.length < 2) return;
+  for (const o of it.offers) {
+    const row = document.createElement('li');
+    row.dataset.offerId = o.id;
+    const add = (cls, text) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; row.append(e); return e; };
+    add('o-shop', o.shop);
+    add('o-price', o.lastPrice != null ? fmt(o.lastPrice, it.currency) : '–');
+    if (o.size) add('o-note', `size ${o.size}`);
+    if (o.lastError) add('o-note bad', 'check failed');
+    else if (o.lastAvailable === false) add('o-note', 'sold out');
+    else if (o.id === it.bestOfferId) add('o-note good', 'cheapest');
+    const v = evaluate({ targetPrice: it.targetPrice, minDiscount: it.minDiscount, referencePrice: it.referencePrice }, { price: o.lastPrice, available: o.lastAvailable !== false });
+    if (v.hit && !o.lastError) add('o-note good', 'at target');
+    const links = document.createElement('span');
+    links.className = 'o-links';
+    const a = document.createElement('a');
+    a.href = o.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open';
+    a.setAttribute('aria-label', `Open ${o.shop}`);
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'link danger'; rm.dataset.action = 'remove-shop'; rm.dataset.offerId = o.id; rm.textContent = 'Remove';
+    rm.setAttribute('aria-label', `Remove ${o.shop}`);
+    links.append(a, rm);
+    row.append(links);
+    ul.append(row);
+  }
+}
+
+const LEVEL_TEXT = {
+  certain: 'Same item: the barcode matches.',
+  likely: 'Looks like the same item.',
+  possible: 'Might be the same item. Please check the details.',
+  unlikely: 'This does not look like the same item.',
+};
+
+function fillAttach() {
+  const sel = $('#attach');
+  const keep = sel.value;
+  sel.replaceChildren(new Option('A new item', ''), ...items.map((it) => new Option(`Another shop for: ${it.brand ? it.brand + ' ' : ''}${it.name}${it.size ? ' (' + it.size + ')' : ''}`, String(it.id))));
+  sel.value = items.some((it) => String(it.id) === keep) ? keep : '';
+  $('#attach-row').hidden = items.length === 0;
+  syncMode();
+}
+
+let matchedFor = null;
+const attachId = () => Number($('#attach').value) || null;
+const formKey = () => `${attachId()}|${$('#url').value.trim()}|${$('#size').value.trim()}`;
+
+async function showFinder() {
+  const id = attachId();
+  const box = $('#finder');
+  const ul = $('#finder-links');
+  const cl = $('#finder-candidates');
+  ul.replaceChildren();
+  cl.replaceChildren();
+  $('#finder-note').textContent = '';
+  box.hidden = true;
+  if (!id) return;
+  try {
+    const { links, candidates = [], note } = await api(`/api/items/${id}/offers/search`);
+    if (attachId() !== id) return;
+    $('#finder-note').textContent = note || (candidates.length ? '' : 'Nothing found automatically.');
+    for (const c of candidates) {
+      const li = document.createElement('li');
+      if (c.image) { const img = document.createElement('img'); img.src = c.image; img.alt = ''; li.append(img); }
+      const t = document.createElement('div');
+      t.className = 'c-text';
+      const title = document.createElement('div');
+      title.textContent = `${c.brand ? c.brand + ' ' : ''}${c.name}`;
+      const sub = document.createElement('div');
+      sub.className = 'c-sub';
+      sub.textContent = `${c.shop}${c.color ? ' · ' + c.color : ''} · ${c.match.level === 'certain' ? 'same barcode' : c.match.level + ' match'}`;
+      t.append(title, sub);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'secondary';
+      b.textContent = 'Check this one';
+      b.setAttribute('aria-label', `Check ${c.brand ? c.brand + ' ' : ''}${c.name} at ${c.shop}`);
+      b.addEventListener('click', () => { $('#url').value = c.url; matchedFor = null; syncMode(); lookup(); });
+      li.append(t, b);
+      cl.append(li);
+    }
+    for (const l of links) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = `Search ${l.name}`;
+      a.title = `Searches for: ${l.query}`;
+      li.append(a);
+      ul.append(li);
+    }
+    box.hidden = !links.length && !candidates.length && !note;
+  } catch {
+    // The links are a convenience; pasting a link still works.
+  }
+}
+
+/** A link that looks like something already tracked: one tap to add it there as another shop. */
+function showSimilar(list) {
+  const box = $('#similar');
+  box.replaceChildren();
+  box.hidden = list.length === 0;
+  if (!list.length) return;
+  const p = document.createElement('p');
+  p.textContent = list[0].match.level === 'certain' || list[0].match.level === 'likely' ? 'You may already track this item' : 'This might be an item you already track';
+  const ul = document.createElement('ul');
+  for (const s of list) {
+    const li = document.createElement('li');
+    const t = document.createElement('span');
+    t.textContent = `${s.brand ? s.brand + ' ' : ''}${s.name}${s.size ? ' (' + s.size + ')' : ''} · ${s.match.level === 'certain' ? 'same barcode' : s.match.level + ' match'}`;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'secondary'; b.textContent = 'Add as another shop';
+    b.setAttribute('aria-label', `Add as another shop for ${s.brand ? s.brand + ' ' : ''}${s.name}`);
+    b.addEventListener('click', () => { $('#attach').value = String(s.itemId); matchedFor = null; showSimilar([]); syncMode(); showFinder(); lookup(); });
+    li.append(t, b);
+    ul.append(li);
+  }
+  box.append(p, ul);
+}
+
+function syncMode() {
+  const attaching = attachId() !== null;
+  $('#target-row').hidden = attaching;
+  $('#submit-add').textContent = attaching ? 'Yes, this is the same item: add this shop' : 'Start watching';
+  $('#submit-add').disabled = attaching && matchedFor !== formKey();
+  if (!attaching || matchedFor !== formKey()) $('#match').hidden = true;
+}
+
+function showMatch(match) {
+  const box = $('#match');
+  box.replaceChildren();
+  box.className = `match ${match.level}`;
+  const h = document.createElement('strong');
+  h.textContent = LEVEL_TEXT[match.level];
+  box.append(h);
+  const ul = document.createElement('ul');
+  for (const t of [...match.same, ...match.differ]) { const li = document.createElement('li'); li.textContent = t; ul.append(li); }
+  box.append(ul);
+  box.hidden = false;
+}
+
 async function load() {
   const { items: list } = await api('/api/items');
   items = list;
   render();
+  fillAttach();
 }
 
 async function init() {
@@ -94,6 +239,7 @@ async function init() {
   showTracker();
   $('#notifier-hint').hidden = s.notifiers.length > 0;
   await load();
+  initPush().catch(() => {});
   // Opened through the share sheet or an iOS Shortcut: /add?url=…
   const params = new URLSearchParams(location.search);
   const shared = params.get('url') || params.get('text') || '';
@@ -106,13 +252,82 @@ async function init() {
   }
 }
 
+// "Paste link": the clipboard may only be read inside a tap, and iOS asks to confirm.
+$('#paste').addEventListener('click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    const link = text.match(/https?:\/\/\S+/)?.[0];
+    if (!link) return msg('#add-msg', 'The clipboard has no link. Copy the product link in the shop app first.', 'bad');
+    $('#url').value = link;
+    matchedFor = null;
+    syncMode();
+    await lookup();
+  } catch {
+    msg('#add-msg', 'Could not read the clipboard. Paste the link into the field instead.', 'bad');
+  }
+});
+
+// ---- Web Push (Home Screen app on iPhone, any push-capable browser elsewhere) ----
+const isIos = /iPhone|iPad/.test(navigator.userAgent);
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const urlBase64ToUint8Array = (b64) => {
+  const raw = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+
+async function initPush() {
+  const box = $('#push');
+  const text = $('#push-text');
+  const btn = $('#push-toggle');
+  const key = await api('/api/push/key').catch(() => null);
+  if (!key?.enabled) return;
+  box.hidden = false;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    btn.hidden = true;
+    text.textContent = isIos && !standalone ? 'On iPhone, add SmartShopper to the Home Screen first (Share, then Add to Home Screen), then open it from there.' : 'This browser cannot receive push alerts.';
+    return;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const existing = await reg.pushManager.getSubscription();
+  const paint = (on) => {
+    btn.textContent = on ? 'Turn off alerts' : 'Turn on alerts';
+    text.textContent = on ? 'This phone gets an alert when a price reaches your target.' : 'Get an alert on this phone when a price reaches your target.';
+    btn.dataset.on = on ? '1' : '0';
+  };
+  paint(!!existing);
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+        await sub.unsubscribe();
+        paint(false);
+      } else {
+        // The permission prompt must come from this tap.
+        if ((await Notification.requestPermission()) !== 'granted') { text.textContent = 'Notifications are blocked. Allow them for SmartShopper in the phone settings.'; return; }
+        const made = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key.publicKey) });
+        await api('/api/push/subscribe', { method: 'POST', body: { subscription: made.toJSON() } });
+        await api('/api/push/test', { method: 'POST' }).catch(() => {});
+        paint(true);
+      }
+    } catch (e) {
+      text.textContent = `Could not change alerts: ${e.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 async function lookup() {
   const url = $('#url').value.trim();
   if (!url) return;
   msg('#add-msg', 'Looking up…');
   $('#preview').hidden = true;
+  $('#similar').hidden = true;
   try {
-    const { product, variant } = await api('/api/lookup', { method: 'POST', body: { url, size: $('#size').value.trim() || null } });
+    const target = attachId();
+    const { product, variant, match, duplicate, similar = [] } = await api(target ? `/api/items/${target}/offers/lookup` : '/api/lookup', { method: 'POST', body: { url, size: $('#size').value.trim() || null } });
     const pv = $('#preview');
     pv.replaceChildren();
     if (product.image) { const img = document.createElement('img'); img.src = product.image; img.alt = ''; pv.append(img); }
@@ -125,7 +340,16 @@ async function lookup() {
     pv.hidden = false;
     $('#sizes').replaceChildren(...product.variants.filter((v) => v.size).map((v) => { const o = document.createElement('option'); o.value = v.size; o.label = v.available ? `${v.size} – ${fmt(v.price, v.currency)}` : `${v.size} – sold out`; return o; }));
     msg('#add-msg', '');
+    showSimilar(target ? [] : similar);
+    if (target && match) {
+      matchedFor = duplicate ? null : formKey();
+      showMatch(match);
+      if (duplicate) msg('#add-msg', 'This link is already watched for this item.', 'bad');
+    }
+    syncMode();
   } catch (e) {
+    matchedFor = null;
+    syncMode();
     msg('#add-msg', e.message, 'bad');
   }
 }
@@ -153,10 +377,31 @@ $('#logout').addEventListener('click', async () => {
 
 $('#lookup').addEventListener('click', lookup);
 $('#url').addEventListener('change', lookup);
+$('#attach').addEventListener('change', () => { matchedFor = null; syncMode(); showFinder(); if ($('#url').value.trim()) lookup(); });
+$('#size').addEventListener('input', () => { if (matchedFor && matchedFor !== formKey()) { matchedFor = null; syncMode(); } });
+$('#url').addEventListener('input', () => { if (matchedFor && matchedFor !== formKey()) { matchedFor = null; syncMode(); } });
 
 $('#add-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target;
+  const target = attachId();
+  if (target) {
+    if (matchedFor !== formKey()) return lookup();
+    msg('#add-msg', 'Saving…');
+    try {
+      await api(`/api/items/${target}/offers`, { method: 'POST', body: { url: f.url.value.trim(), size: f.size.value.trim() || null, confirmed: true } });
+      f.reset();
+      matchedFor = null;
+      $('#preview').hidden = true;
+      $('#add').open = false;
+      msg('#add-msg', '');
+      await load();
+      msg('#list-msg', 'Shop added. It is checked together with the others.', 'good');
+    } catch (e) {
+      msg('#add-msg', e.message, 'bad');
+    }
+    return;
+  }
   try {
     parseRule({ targetPrice: f.targetPrice.value, minDiscount: f.minDiscount.value });
   } catch (e) {
@@ -193,9 +438,24 @@ $('#check-all').addEventListener('click', async (ev) => {
 $('#items').addEventListener('click', async (ev) => {
   const btn = ev.target.closest('[data-action]');
   if (!btn) return;
-  const li = btn.closest('li');
+  const li = btn.closest('li.item');
   const id = Number(li.dataset.id);
   const action = btn.dataset.action;
+  if (action === 'add-shop') {
+    $('#add').open = true;
+    $('#attach').value = String(id);
+    matchedFor = null;
+    syncMode();
+    showFinder();
+    $('#url').focus();
+    $('#add').scrollIntoView({ block: 'start' });
+    return;
+  }
+  if (action === 'remove-shop') {
+    if (btn.dataset.confirm !== '1') { btn.dataset.confirm = '1'; btn.textContent = 'Really remove?'; btn.removeAttribute('aria-label'); return; }
+    await api(`/api/items/${id}/offers/${btn.dataset.offerId}`, { method: 'DELETE' }).catch((e) => msg('#list-msg', e.message, 'bad'));
+    return load();
+  }
   if (action === 'edit') { $('.edit', li).hidden = false; return; }
   if (action === 'cancel-edit') { $('.edit', li).hidden = true; return; }
   if (action === 'delete') {

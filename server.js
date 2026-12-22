@@ -7,6 +7,10 @@ import { buildAuth, clientIp } from './lib/auth.js';
 import { buildNotifier } from './lib/notify.js';
 import { lookup, checkItem, checkAll, schedule, shopFromUrl } from './lib/checker.js';
 import { parseRule as parseRuleRaw } from './lib/alert-rules.js';
+import { compareItems } from './lib/match.js';
+import { searchLinks } from './lib/search-links.js';
+import { findCandidates } from './lib/finder.js';
+import { buildPush } from './lib/webpush.js';
 
 function parseRule(input) {
   try {
@@ -18,9 +22,13 @@ function parseRule(input) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(env = process.env, { db, notifier, fetchOpts, log = console } = {}) {
+export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, pushSender, log = console } = {}) {
   db ??= openDb(env.DATA_DIR || './data');
-  notifier ??= buildNotifier(env, { log });
+  const push = buildPush(db, env, { sender: pushSender });
+  notifier ??= buildNotifier(env, { log, push });
+  // About You's storefront API is unofficial: one switch turns off every use of it.
+  const aboutYouOn = env.ABOUTYOU_API !== 'false';
+  fetchOpts = aboutYouOn ? fetchOpts : { ...fetchOpts, aboutYouApi: false };
   const auth = buildAuth(db, env, { cookieSecure: env.COOKIE_SECURE === 'true' });
   const hops = Number(env.TRUSTED_PROXY_HOPS || 0);
   const publicDir = path.join(__dirname, 'public');
@@ -70,14 +78,43 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
     }
   }
 
+  /** Reads the page of another shop and says how well it matches the watched item. */
+  async function lookupOffer(item, body) {
+    const wantSize = body.size || item.size || null;
+    const { product, variant, finalUrl } = await lookup(String(body.url || ''), wantSize, fetchOpts);
+    if (variant?.currency && variant.currency !== item.currency) {
+      throw Object.assign(new Error(`This shop prices in ${variant.currency}, the item is watched in ${item.currency}. I can't compare them.`), { status: 422 });
+    }
+    const match = compareItems(
+      { brand: item.brand, name: item.name, color: item.color, gtins: item.offers.map((o) => o.gtin) },
+      { brand: product.brand, name: product.name, color: product.color, gtin: variant?.gtin },
+    );
+    return { product, variant, finalUrl, match, duplicate: item.offers.some((o) => o.url === finalUrl) };
+  }
+
+  /** Items already watched that this page may be the same as, best first. */
+  function similarItems(product, variant, finalUrl, size, uid) {
+    const out = [];
+    for (const item of db.listItems(uid)) {
+      if (item.offers.some((o) => o.url === finalUrl)) continue;
+      const known = item.offers.map((o) => o.gtin).filter(Boolean);
+      // With no size chosen any size's barcode may match; with a size only that size's counts.
+      const gtin = size ? variant?.gtin : product.variants.map((v) => v.gtin).find((g) => g && known.includes(g)) ?? null;
+      const match = compareItems({ brand: item.brand, name: item.name, color: item.color, gtins: known }, { brand: product.brand, name: product.name, color: product.color, gtin });
+      if (match.level === 'unlikely') continue;
+      out.push({ itemId: item.id, name: item.name, brand: item.brand, image: item.image, size: item.size, shop: item.shop, match });
+    }
+    return out.sort((a, b) => b.match.score - a.match.score).slice(0, 3);
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
     const method = req.method;
 
     // Public: static files and login.
-    if (method === 'GET' && (p === '/' || p === '/add' || p.startsWith('/lib/') || /\.(js|css|webmanifest|svg|png)$/.test(p))) {
-      return serveStatic(req, res, p === '/add' ? '/' : p);
+    if (method === 'GET' && (p === '/' || p === '/add' || p === '/shortcut' || p.startsWith('/lib/') || /\.(js|css|webmanifest|svg|png)$/.test(p))) {
+      return serveStatic(req, res, p === '/add' ? '/' : p === '/shortcut' ? '/shortcut.html' : p);
     }
     if (p === '/api/login' && method === 'POST') {
       const body = await readJson(req);
@@ -87,20 +124,47 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
     }
 
     const sid = auth.sessionFrom(req);
-    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: notifier.targets });
+    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn });
     if (!sid) return send(res, 401, { error: 'Please sign in' });
+    const uid = db.getSession(sid).user_id;
+    const user = db.getUser(uid);
+    /** One of this user's items, or null: other users' items are invisible. */
+    const ownItem = (id) => {
+      const it = db.getItem(id);
+      return it && it.userId === uid ? it : null;
+    };
 
     // CSRF: every state-changing call must carry the custom header.
     if (method !== 'GET' && req.headers['x-requested-with'] !== 'tracker') return send(res, 403, { error: 'Missing request header' });
 
+    // Web Push: the page asks for the key, subscribes from a tap, and sends the subscription here.
+    if (p === '/api/push/key' && method === 'GET') return send(res, 200, { enabled: push.enabled, publicKey: push.publicKey, subscribed: db.listPush(uid).length });
+    if (p === '/api/push/subscribe' && method === 'POST') {
+      const sub = (await readJson(req)).subscription;
+      const okShape = sub && typeof sub.endpoint === 'string' && /^https:\/\//.test(sub.endpoint) && sub.keys?.p256dh && sub.keys?.auth;
+      if (!okShape) return send(res, 400, { error: 'That is not a push subscription' });
+      db.addPush(uid, sub);
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/push/unsubscribe' && method === 'POST') {
+      const endpoint = (await readJson(req)).endpoint;
+      if (db.listPush(uid).some((s) => s.endpoint === endpoint)) db.removePush(endpoint);
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/push/test' && method === 'POST') {
+      if (!db.listPush(uid).length) return send(res, 409, { error: 'This phone is not subscribed yet' });
+      const n = await push.sendTo(uid, { title: 'SmartShopper', body: 'Alerts work on this phone.', url: '/' });
+      return send(res, 200, { delivered: n });
+    }
+
     if (p === '/api/logout' && method === 'POST') return send(res, 200, { ok: true }, { 'set-cookie': auth.logout(sid) });
 
-    if (p === '/api/items' && method === 'GET') return send(res, 200, { items: db.listItems() });
+    if (p === '/api/items' && method === 'GET') return send(res, 200, { items: db.listItems(uid) });
 
     if (p === '/api/lookup' && method === 'POST') {
       const body = await readJson(req);
-      const { product, variant } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
-      return send(res, 200, { product, variant });
+      const { product, variant, finalUrl } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
+      return send(res, 200, { product, variant, similar: similarItems(product, variant, finalUrl, body.size, uid) });
     }
 
     if (p === '/api/items' && method === 'POST') {
@@ -108,6 +172,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
       const rule = parseRule(body);
       const { product, variant, finalUrl } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
       const id = db.insertItem({
+        userId: uid,
         url: finalUrl,
         shop: shopFromUrl(finalUrl),
         name: product.name,
@@ -115,6 +180,8 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
         image: product.image,
         color: product.color,
         size: variant?.size || body.size || null,
+        gtin: variant?.gtin ?? null,
+        sku: variant?.sku ?? null,
         targetPrice: rule.targetPrice,
         minDiscount: rule.minDiscount,
         referencePrice: variant?.price ?? null,
@@ -127,10 +194,60 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
       return send(res, 201, { item: db.getItem(id) });
     }
 
+    // Another shop for an item that is already watched.
+    const om = /^\/api\/items\/(\d+)\/offers(?:\/(lookup|search|\d+))?$/.exec(p);
+    if (om) {
+      const item = ownItem(Number(om[1]));
+      if (!item) return send(res, 404, { error: 'Item not found' });
+      const sub = om[2];
+      if (sub === 'search' && method === 'GET') {
+        const fallbackCountry = env.SEARCH_COUNTRY || 'be';
+        const links = searchLinks(item, { fallbackCountry });
+        try {
+          const found = await finder(item, { fallbackCountry, aboutYou: aboutYouOn, braveKey: env.BRAVE_API_KEY, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
+          return send(res, 200, { links, candidates: found.candidates, note: found.note });
+        } catch (e) {
+          log.warn(`[finder] ${e.message}`);
+          return send(res, 200, { links, candidates: [], note: `Could not ask About You: ${e.message}` });
+        }
+      }
+      if (sub === 'lookup' && method === 'POST') {
+        const body = await readJson(req);
+        const found = await lookupOffer(item, body);
+        return send(res, 200, { product: found.product, variant: found.variant, match: found.match, duplicate: found.duplicate });
+      }
+      if (!sub && method === 'POST') {
+        const body = await readJson(req);
+        if (body.confirmed !== true) return send(res, 400, { error: 'Please confirm that this is the same item' });
+        const found = await lookupOffer(item, body);
+        if (found.duplicate) return send(res, 409, { error: 'This link is already watched for this item' });
+        const price = found.variant?.price ?? null;
+        db.addOffer(item.id, {
+          url: found.finalUrl,
+          shop: shopFromUrl(found.finalUrl),
+          size: found.variant?.size || body.size || item.size || null,
+          gtin: found.variant?.gtin ?? null,
+          sku: found.variant?.sku ?? null,
+          lastPrice: price,
+          lastAvailable: found.variant ? found.variant.available : null,
+          lastCheckedAt: Date.now(),
+        });
+        const added = db.getItem(item.id).offers.find((o) => o.url === found.finalUrl);
+        db.recordOfferCheck(added.id, { price, available: found.variant?.available ?? null });
+        return send(res, 201, { item: db.getItem(item.id), match: found.match });
+      }
+      if (sub && /^\d+$/.test(sub) && method === 'DELETE') {
+        if (!item.offers.some((o) => o.id === Number(sub))) return send(res, 404, { error: 'Shop link not found' });
+        if (item.offers.length <= 1) return send(res, 409, { error: 'This is the only shop for this item. Remove the item instead.' });
+        db.removeOffer(item.id, Number(sub));
+        return send(res, 200, { item: db.getItem(item.id) });
+      }
+    }
+
     const m = /^\/api\/items\/(\d+)(\/(check|history))?$/.exec(p);
     if (m) {
       const id = Number(m[1]);
-      const item = db.getItem(id);
+      const item = ownItem(id);
       if (!item) return send(res, 404, { error: 'Item not found' });
       if (!m[3] && method === 'PATCH') {
         const body = await readJson(req);
@@ -155,7 +272,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
     }
 
     if (p === '/api/check' && method === 'POST') {
-      const results = await checkAll(db, { notifier, fetchOpts, log });
+      const results = await checkAll(db, { notifier, fetchOpts, log, userId: uid });
       return send(res, 200, { checked: results.length, alerts: results.filter((r) => r.alerted).length, errors: results.filter((r) => r.error).length });
     }
 

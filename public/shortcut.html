@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f6f5f">
+<title>Share to SmartShopper from an iPhone</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><h1>SmartShopper</h1><a href="/" class="link-plain">Back to the app</a></header>
+<main>
+  <article class="card howto">
+    <h2>Share a product from a shop app</h2>
+    <p>Safari on iPhone cannot receive shared links directly, so a one-time Shortcut does it. It takes a minute.</p>
+    <ol>
+      <li>Open the <strong>Shortcuts</strong> app, tap <strong>+</strong> and name the shortcut <strong>SmartShopper</strong>.</li>
+      <li>Tap the <strong>i</strong> (details) and turn on <strong>Show in Share Sheet</strong>. Under accepted types keep <strong>URLs</strong> and <strong>Text</strong> (some shop apps share a link inside text).</li>
+      <li>Add the action <strong>Open URLs</strong>. Set its URL to this address, then add the variable <strong>Shortcut Input</strong> right after the equals sign:
+        <p><code id="shortcut-url"></code></p>
+      </li>
+      <li>In a shop app tap <strong>Share</strong>, choose <strong>SmartShopper</strong>. The app opens with the item looked up.</li>
+    </ol>
+    <p class="hint">If sharing does not work, copy the product link in the shop app, open SmartShopper and tap <strong>Paste link</strong>.</p>
+  </article>
+  <article class="card howto">
+    <h2>Alerts on the Home Screen app</h2>
+    <p>Push alerts on iPhone only work when SmartShopper is added to the Home Screen: in Safari tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. Open it from there and tap <strong>Turn on alerts</strong>.</p>
+  </article>
+</main>
+<script type="module" src="/shortcut.js"></script>
+</body>
+</html>

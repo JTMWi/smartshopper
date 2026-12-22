@@ -4,15 +4,19 @@ import http from 'node:http';
 import { createApp } from '../../server.js';
 import { openMemoryDb } from '../../lib/db.js';
 import { buildNotifier } from '../../lib/notify.js';
-import { zalandoPage, bijenkorfPage, aboutYouPage, noProductPage } from '../fixtures/pages.js';
+import { zalandoPage, bijenkorfPage, dressElsewherePage, sandroElsewherePage, aboutYouPage, noProductPage } from '../fixtures/pages.js';
 
 export const PASSWORD = 'ui-test-password';
 
 export async function startStack(envOverrides = {}, { host = '127.0.0.1' } = {}) {
-  const shop = { price: '179.99', outOfStock: [] };
+  const shop = { price: '179.99', outOfStock: [], otherPrice: '169.99', otherOutOfStock: [] };
   const shopServer = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
     if (req.url.startsWith('/dress')) return res.end(zalandoPage({ price: shop.price, outOfStock: shop.outOfStock }));
+    if (req.url.startsWith('/odd-dress')) return res.end(dressElsewherePage({ gtins: false, name: 'Wollen trui', brand: 'Other', color: 'rood' }));
+    if (req.url.startsWith('/other-dress')) return res.end(dressElsewherePage({ price: shop.otherPrice, outOfStock: shop.otherOutOfStock }));
+    if (req.url.startsWith('/nogtin-dress')) return res.end(dressElsewherePage({ gtins: false }));
+    if (req.url.startsWith('/other-sandro')) return res.end(sandroElsewherePage());
     if (req.url.startsWith('/sandro')) return res.end(bijenkorfPage());
     if (req.url.startsWith('/jeans')) return res.end(aboutYouPage());
     res.end(noProductPage);
@@ -27,7 +31,7 @@ export async function startStack(envOverrides = {}, { host = '127.0.0.1' } = {})
   await new Promise((r) => ntfyServer.listen(0, '127.0.0.1', r));
   const shopBase = `http://127.0.0.1:${shopServer.address().port}`;
   const notifier = buildNotifier({ NTFY_URL: `http://127.0.0.1:${ntfyServer.address().port}/dorina` });
-  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...envOverrides }, { db: openMemoryDb(), notifier, fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
+  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...envOverrides }, { db: openMemoryDb(), notifier, finder: async () => ({ candidates: [{ shop: 'About You', name: 'Cocktailjurk', brand: 'Swing', color: 'Groen', url: `${shopBase}/other-dress`, source: 'barcode', match: { level: 'certain', score: 1, same: ['same barcode (GTIN) for this size'], differ: [] } }] }), fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
   await new Promise((r) => server.listen(0, host, r));
   const base = `http://${host}:${server.address().port}`;
   return {

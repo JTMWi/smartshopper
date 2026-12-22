@@ -49,3 +49,27 @@ export function bijenkorfPage({ price = 265 } = {}) {
 }
 
 export const noProductPage = '<!doctype html><html><head><title>Home</title></head><body>Welcome</body></html>';
+
+/** The same Swing dress at another shop (About You flavour), same barcodes as zalandoPage unless `gtins` says otherwise. */
+export function dressElsewherePage({ price = '169.99', sizes = ['34', '36', '38'], outOfStock = [], gtins = true, name = "Cocktailjurk 'Swing'", brand = 'Swing', color = 'Groen' } = {}) {
+  return wrap({
+    '@context': 'https://schema.org', '@type': 'ProductGroup', name, brand: { '@type': 'Brand', name: brand }, color,
+    image: ['http://127.0.0.1:9/ay-dress.jpg'], variesBy: ['https://schema.org/size'],
+    hasVariant: sizes.map((s, i) => ({
+      '@type': 'Product', name, size: s,
+      offers: {
+        '@type': 'Offer', price, priceCurrency: 'EUR', sku: `AY${s}`,
+        ...(gtins ? { gtin: `40649013418${70 + i}` } : {}),
+        availability: outOfStock.includes(s) ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+      },
+    })),
+  }, 'Swing | ABOUT YOU');
+}
+
+/** The Sandro dress at a shop that publishes no barcodes. */
+export function sandroElsewherePage({ price = 249 } = {}) {
+  return wrap({
+    '@context': 'https://schema.org', '@type': 'ProductGroup', name: 'Mini jurk met ronde hals', brand: { '@type': 'Brand', name: 'Sandro' }, color: 'black',
+    hasVariant: ['40', '42'].map((s) => ({ '@type': 'Product', name: 'Mini jurk', size: s, offers: { '@type': 'Offer', price, priceCurrency: 'EUR', availability: 'https://schema.org/InStock' } })),
+  }, 'Sandro mini dress');
+}
