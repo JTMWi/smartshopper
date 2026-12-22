@@ -324,7 +324,7 @@ test('API: search returns shop search links plus candidates, and survives a fail
   const failed = await call(`/api/items/${boom.id}/offers/search`);
   assert.equal(failed.status, 200);
   assert.deepEqual(failed.data.candidates, []);
-  assert.match(failed.data.note, /Could not ask About You: About You is down/);
+  assert.match(failed.data.note, /I could not search About You for you: About You is down\. Use the links below/);
   assert.equal(failed.data.links.length, 3);
   assert.equal((await call('/api/items/99999/offers/search')).status, 404);
 });

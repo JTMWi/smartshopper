@@ -236,7 +236,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
           return send(res, 200, { links, candidates: found.candidates, note: found.note });
         } catch (e) {
           log.warn(`[finder] ${e.message}`);
-          return send(res, 200, { links, candidates: [], note: `Could not ask About You: ${e.message}` });
+          return send(res, 200, { links, candidates: [], note: `I could not search About You for you: ${e.message}. Use the links below to find the item yourself, then paste its link here.` });
         }
       }
       if (sub === 'lookup' && method === 'POST') {
