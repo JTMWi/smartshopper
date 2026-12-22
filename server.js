@@ -113,8 +113,8 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     const method = req.method;
 
     // Public: static files and login.
-    if (method === 'GET' && (p === '/' || p === '/add' || p.startsWith('/lib/') || /\.(js|css|webmanifest|svg|png)$/.test(p))) {
-      return serveStatic(req, res, p === '/add' ? '/' : p);
+    if (method === 'GET' && (p === '/' || p === '/add' || p === '/shortcut' || p.startsWith('/lib/') || /\.(js|css|webmanifest|svg|png)$/.test(p))) {
+      return serveStatic(req, res, p === '/add' ? '/' : p === '/shortcut' ? '/shortcut.html' : p);
     }
     if (p === '/api/login' && method === 'POST') {
       const body = await readJson(req);

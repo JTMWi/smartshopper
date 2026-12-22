@@ -239,6 +239,7 @@ async function init() {
   showTracker();
   $('#notifier-hint').hidden = s.notifiers.length > 0;
   await load();
+  initPush().catch(() => {});
   // Opened through the share sheet or an iOS Shortcut: /add?url=…
   const params = new URLSearchParams(location.search);
   const shared = params.get('url') || params.get('text') || '';
@@ -249,6 +250,73 @@ async function init() {
     history.replaceState(null, '', '/');
     lookup();
   }
+}
+
+// "Paste link": the clipboard may only be read inside a tap, and iOS asks to confirm.
+$('#paste').addEventListener('click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    const link = text.match(/https?:\/\/\S+/)?.[0];
+    if (!link) return msg('#add-msg', 'The clipboard has no link. Copy the product link in the shop app first.', 'bad');
+    $('#url').value = link;
+    matchedFor = null;
+    syncMode();
+    await lookup();
+  } catch {
+    msg('#add-msg', 'Could not read the clipboard. Paste the link into the field instead.', 'bad');
+  }
+});
+
+// ---- Web Push (Home Screen app on iPhone, any push-capable browser elsewhere) ----
+const isIos = /iPhone|iPad/.test(navigator.userAgent);
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const urlBase64ToUint8Array = (b64) => {
+  const raw = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+
+async function initPush() {
+  const box = $('#push');
+  const text = $('#push-text');
+  const btn = $('#push-toggle');
+  const key = await api('/api/push/key').catch(() => null);
+  if (!key?.enabled) return;
+  box.hidden = false;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    btn.hidden = true;
+    text.textContent = isIos && !standalone ? 'On iPhone, add SmartShopper to the Home Screen first (Share, then Add to Home Screen), then open it from there.' : 'This browser cannot receive push alerts.';
+    return;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const existing = await reg.pushManager.getSubscription();
+  const paint = (on) => {
+    btn.textContent = on ? 'Turn off alerts' : 'Turn on alerts';
+    text.textContent = on ? 'This phone gets an alert when a price reaches your target.' : 'Get an alert on this phone when a price reaches your target.';
+    btn.dataset.on = on ? '1' : '0';
+  };
+  paint(!!existing);
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+        await sub.unsubscribe();
+        paint(false);
+      } else {
+        // The permission prompt must come from this tap.
+        if ((await Notification.requestPermission()) !== 'granted') { text.textContent = 'Notifications are blocked. Allow them for SmartShopper in the phone settings.'; return; }
+        const made = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key.publicKey) });
+        await api('/api/push/subscribe', { method: 'POST', body: { subscription: made.toJSON() } });
+        await api('/api/push/test', { method: 'POST' }).catch(() => {});
+        paint(true);
+      }
+    } catch (e) {
+      text.textContent = `Could not change alerts: ${e.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 async function lookup() {

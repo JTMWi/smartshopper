@@ -80,3 +80,10 @@ select { appearance: auto; }
 .similar ul { list-style: none; padding: 0; margin: 0; }
 .similar li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 4px 0; }
 .similar button { margin: 0; padding: 6px 10px; }
+.row2 { display: flex; gap: 10px; }
+.row2 button { flex: 1; }
+.howto h2 { font-size: 1.05rem; margin: 0 0 8px; }
+.howto code { word-break: break-all; }
+.howto li { margin-bottom: 8px; }
+.link-plain { color: var(--accent); font-weight: 600; text-decoration: none; }
+#push a { color: var(--accent); font-weight: 600; }

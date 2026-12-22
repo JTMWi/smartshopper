@@ -42,7 +42,10 @@
         </div>
         <label for="url">Product link</label>
         <input id="url" name="url" type="url" inputmode="url" placeholder="Paste the link you shared from the shop app" required>
-        <button type="button" id="lookup" class="secondary">Look up</button>
+        <div class="row2">
+          <button type="button" id="paste" class="secondary">Paste link</button>
+          <button type="button" id="lookup" class="secondary">Look up</button>
+        </div>
         <div id="preview" class="preview" hidden></div>
         <div id="similar" class="similar" hidden></div>
         <label for="size">Size <span class="hint">(leave empty for the cheapest size)</span></label>
@@ -71,6 +74,12 @@
     <p class="msg" id="list-msg" role="status"></p>
     <ul id="items" class="items"></ul>
     <p id="empty" class="hint" hidden>Nothing watched yet. Share a product link from a shop app, or paste one above.</p>
+    <section id="push" class="card" hidden>
+      <strong>Alerts on this phone</strong>
+      <p id="push-text" class="hint"></p>
+      <button type="button" id="push-toggle" class="secondary">Turn on alerts</button>
+      <p class="hint"><a href="/shortcut">How to share from a shop app on iPhone</a></p>
+    </section>
     <p id="notifier-hint" class="hint" hidden>No alert channel is set up yet. Add NTFY_URL or SMTP settings to .env on the server.</p>
   </section>
 </main>
