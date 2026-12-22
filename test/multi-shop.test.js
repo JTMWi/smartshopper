@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { openDb, openMemoryDb, rankOffers } from '../lib/db.js';
+import { openDb, openMemoryDb, rankOffers, SCHEMA_VERSION } from '../lib/db.js';
 import { checkItem, checkAll } from '../lib/checker.js';
 import { createApp } from '../server.js';
 import { buildNotifier } from '../lib/notify.js';
@@ -189,7 +189,9 @@ test('opening a version 1 database gives every existing item one shop with its h
   db.close();
   const again = openDb(dir); // opening twice must not duplicate
   assert.equal(again.getItem(1).offers.length, 1);
-  assert.equal(Number(again.getSetting('schema_version')), 2);
+  assert.equal(Number(again.getSetting('schema_version')), SCHEMA_VERSION);
+  assert.equal(again.getItem(1).userId, 1, 'existing items belong to the one existing user');
+  assert.equal(again.getUser(1).name, 'Dorina');
   again.close();
 });
 

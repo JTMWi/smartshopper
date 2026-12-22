@@ -18,7 +18,8 @@
     "test:all": "npm run check && npm test && npm run test:ui"
   },
   "dependencies": {
-    "nodemailer": "^7.0.0"
+    "nodemailer": "^7.0.0",
+    "web-push": "^4.0.0"
   },
   "license": "UNLICENSED",
   "devDependencies": {

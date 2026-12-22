@@ -10,6 +10,7 @@ import { parseRule as parseRuleRaw } from './lib/alert-rules.js';
 import { compareItems } from './lib/match.js';
 import { searchLinks } from './lib/search-links.js';
 import { findCandidates } from './lib/finder.js';
+import { buildPush } from './lib/webpush.js';
 
 function parseRule(input) {
   try {
@@ -21,9 +22,13 @@ function parseRule(input) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, log = console } = {}) {
+export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, pushSender, log = console } = {}) {
   db ??= openDb(env.DATA_DIR || './data');
-  notifier ??= buildNotifier(env, { log });
+  const push = buildPush(db, env, { sender: pushSender });
+  notifier ??= buildNotifier(env, { log, push });
+  // About You's storefront API is unofficial: one switch turns off every use of it.
+  const aboutYouOn = env.ABOUTYOU_API !== 'false';
+  fetchOpts = aboutYouOn ? fetchOpts : { ...fetchOpts, aboutYouApi: false };
   const auth = buildAuth(db, env, { cookieSecure: env.COOKIE_SECURE === 'true' });
   const hops = Number(env.TRUSTED_PROXY_HOPS || 0);
   const publicDir = path.join(__dirname, 'public');
@@ -88,9 +93,9 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
   }
 
   /** Items already watched that this page may be the same as, best first. */
-  function similarItems(product, variant, finalUrl, size) {
+  function similarItems(product, variant, finalUrl, size, uid) {
     const out = [];
-    for (const item of db.listItems()) {
+    for (const item of db.listItems(uid)) {
       if (item.offers.some((o) => o.url === finalUrl)) continue;
       const known = item.offers.map((o) => o.gtin).filter(Boolean);
       // With no size chosen any size's barcode may match; with a size only that size's counts.
@@ -119,20 +124,47 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     }
 
     const sid = auth.sessionFrom(req);
-    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: notifier.targets });
+    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn });
     if (!sid) return send(res, 401, { error: 'Please sign in' });
+    const uid = db.getSession(sid).user_id;
+    const user = db.getUser(uid);
+    /** One of this user's items, or null: other users' items are invisible. */
+    const ownItem = (id) => {
+      const it = db.getItem(id);
+      return it && it.userId === uid ? it : null;
+    };
 
     // CSRF: every state-changing call must carry the custom header.
     if (method !== 'GET' && req.headers['x-requested-with'] !== 'tracker') return send(res, 403, { error: 'Missing request header' });
 
+    // Web Push: the page asks for the key, subscribes from a tap, and sends the subscription here.
+    if (p === '/api/push/key' && method === 'GET') return send(res, 200, { enabled: push.enabled, publicKey: push.publicKey, subscribed: db.listPush(uid).length });
+    if (p === '/api/push/subscribe' && method === 'POST') {
+      const sub = (await readJson(req)).subscription;
+      const okShape = sub && typeof sub.endpoint === 'string' && /^https:\/\//.test(sub.endpoint) && sub.keys?.p256dh && sub.keys?.auth;
+      if (!okShape) return send(res, 400, { error: 'That is not a push subscription' });
+      db.addPush(uid, sub);
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/push/unsubscribe' && method === 'POST') {
+      const endpoint = (await readJson(req)).endpoint;
+      if (db.listPush(uid).some((s) => s.endpoint === endpoint)) db.removePush(endpoint);
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/push/test' && method === 'POST') {
+      if (!db.listPush(uid).length) return send(res, 409, { error: 'This phone is not subscribed yet' });
+      const n = await push.sendTo(uid, { title: 'SmartShopper', body: 'Alerts work on this phone.', url: '/' });
+      return send(res, 200, { delivered: n });
+    }
+
     if (p === '/api/logout' && method === 'POST') return send(res, 200, { ok: true }, { 'set-cookie': auth.logout(sid) });
 
-    if (p === '/api/items' && method === 'GET') return send(res, 200, { items: db.listItems() });
+    if (p === '/api/items' && method === 'GET') return send(res, 200, { items: db.listItems(uid) });
 
     if (p === '/api/lookup' && method === 'POST') {
       const body = await readJson(req);
       const { product, variant, finalUrl } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
-      return send(res, 200, { product, variant, similar: similarItems(product, variant, finalUrl, body.size) });
+      return send(res, 200, { product, variant, similar: similarItems(product, variant, finalUrl, body.size, uid) });
     }
 
     if (p === '/api/items' && method === 'POST') {
@@ -140,6 +172,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
       const rule = parseRule(body);
       const { product, variant, finalUrl } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
       const id = db.insertItem({
+        userId: uid,
         url: finalUrl,
         shop: shopFromUrl(finalUrl),
         name: product.name,
@@ -164,14 +197,14 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     // Another shop for an item that is already watched.
     const om = /^\/api\/items\/(\d+)\/offers(?:\/(lookup|search|\d+))?$/.exec(p);
     if (om) {
-      const item = db.getItem(Number(om[1]));
+      const item = ownItem(Number(om[1]));
       if (!item) return send(res, 404, { error: 'Item not found' });
       const sub = om[2];
       if (sub === 'search' && method === 'GET') {
         const fallbackCountry = env.SEARCH_COUNTRY || 'be';
         const links = searchLinks(item, { fallbackCountry });
         try {
-          const found = await finder(item, { fallbackCountry, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
+          const found = await finder(item, { fallbackCountry, aboutYou: aboutYouOn, braveKey: env.BRAVE_API_KEY, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
           return send(res, 200, { links, candidates: found.candidates, note: found.note });
         } catch (e) {
           log.warn(`[finder] ${e.message}`);
@@ -214,7 +247,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     const m = /^\/api\/items\/(\d+)(\/(check|history))?$/.exec(p);
     if (m) {
       const id = Number(m[1]);
-      const item = db.getItem(id);
+      const item = ownItem(id);
       if (!item) return send(res, 404, { error: 'Item not found' });
       if (!m[3] && method === 'PATCH') {
         const body = await readJson(req);
@@ -239,7 +272,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     }
 
     if (p === '/api/check' && method === 'POST') {
-      const results = await checkAll(db, { notifier, fetchOpts, log });
+      const results = await checkAll(db, { notifier, fetchOpts, log, userId: uid });
       return send(res, 200, { checked: results.length, alerts: results.filter((r) => r.alerted).length, errors: results.filter((r) => r.error).length });
     }
 
