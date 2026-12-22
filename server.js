@@ -9,6 +9,7 @@ import { lookup, checkItem, checkAll, schedule, shopFromUrl } from './lib/checke
 import { parseRule as parseRuleRaw } from './lib/alert-rules.js';
 import { compareItems } from './lib/match.js';
 import { searchLinks } from './lib/search-links.js';
+import { findCandidates } from './lib/finder.js';
 
 function parseRule(input) {
   try {
@@ -20,7 +21,7 @@ function parseRule(input) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(env = process.env, { db, notifier, fetchOpts, log = console } = {}) {
+export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, log = console } = {}) {
   db ??= openDb(env.DATA_DIR || './data');
   notifier ??= buildNotifier(env, { log });
   const auth = buildAuth(db, env, { cookieSecure: env.COOKIE_SECURE === 'true' });
@@ -151,7 +152,17 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, log = co
       const item = db.getItem(Number(om[1]));
       if (!item) return send(res, 404, { error: 'Item not found' });
       const sub = om[2];
-      if (sub === 'search' && method === 'GET') return send(res, 200, { links: searchLinks(item, { fallbackCountry: env.SEARCH_COUNTRY || 'be' }) });
+      if (sub === 'search' && method === 'GET') {
+        const fallbackCountry = env.SEARCH_COUNTRY || 'be';
+        const links = searchLinks(item, { fallbackCountry });
+        try {
+          const found = await finder(item, { fallbackCountry, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
+          return send(res, 200, { links, candidates: found.candidates, note: found.note });
+        } catch (e) {
+          log.warn(`[finder] ${e.message}`);
+          return send(res, 200, { links, candidates: [], note: `Could not ask About You: ${e.message}` });
+        }
+      }
       if (sub === 'lookup' && method === 'POST') {
         const body = await readJson(req);
         const found = await lookupOffer(item, body);

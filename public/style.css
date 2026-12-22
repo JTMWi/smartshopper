@@ -69,3 +69,9 @@ select { appearance: auto; }
 .finder p { margin: 0 0 4px; }
 .finder-links { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0; margin: 0; }
 .finder-links a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.candidates { list-style: none; padding: 0; margin: 0 0 6px; }
+.candidates li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.candidates img { width: 44px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--bg); }
+.candidates .c-text { flex: 1; min-width: 0; font-size: 0.9rem; }
+.candidates .c-sub { color: var(--muted); font-size: 0.8rem; }
+.candidates button { margin: 0; padding: 6px 10px; }

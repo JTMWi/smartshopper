@@ -13,6 +13,7 @@
     "check": "node --check server.js && for f in lib/*.js scripts/*.js test/*.js; do node --check \"$f\" || exit 1; done",
     "test": "node --test \"test/*.test.js\"",
     "check-now": "node scripts/check-now.js",
+    "probe-aboutyou": "node scripts/probe-aboutyou.js",
     "test:ui": "playwright test",
     "test:all": "npm run check && npm test && npm run test:ui"
   },

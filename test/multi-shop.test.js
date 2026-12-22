@@ -219,7 +219,7 @@ before(async () => {
   await new Promise((r) => ntfyServer.listen(0, '127.0.0.1', r));
   shopBase = `http://127.0.0.1:${shopServer.address().port}`;
   const notifier = buildNotifier({ NTFY_URL: `http://127.0.0.1:${ntfyServer.address().port}/dorina` });
-  appServer = createApp({ APP_PASSWORD: 'multi-test-pw', COOKIE_SECURE: 'false' }, { db: openMemoryDb(), notifier, fetchOpts: { allowHosts: ['127.0.0.1'] }, log: quiet });
+  appServer = createApp({ APP_PASSWORD: 'multi-test-pw', COOKIE_SECURE: 'false' }, { db: openMemoryDb(), notifier, finder: async (item) => { if (item.name.includes('boom')) throw new Error('About You is down'); return { candidates: [{ shop: 'About You', name: 'Cocktailjurk', url: `${shopBase}/other-dress`, source: 'barcode', match: { level: 'certain', score: 1, same: ['same barcode'], differ: [] } }] }; }, fetchOpts: { allowHosts: ['127.0.0.1'] }, log: quiet });
   await new Promise((r) => appServer.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${appServer.server.address().port}`;
   const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'multi-test-pw' }) });
@@ -308,4 +308,21 @@ test('API: the history shows the shop of every row', async () => {
   const h = (await call(`/api/items/${item.id}/history`)).data.history;
   assert.ok(h.length >= 4);
   assert.ok(h.every((x) => x.shop));
+});
+
+test('API: search returns shop search links plus candidates, and survives a failing finder', async () => {
+  const item = await addDress();
+  const r = await call(`/api/items/${item.id}/offers/search`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.links.map((l) => l.key), ['zalando', 'aboutyou', 'bijenkorf']);
+  assert.equal(r.data.candidates[0].match.level, 'certain');
+  const boom = (await call('/api/items', { method: 'POST', body: { url: `${shopBase}/zal-dress.html`, size: '36', targetPrice: 150 } })).data.item;
+  const { db } = appServer;
+  db.updateItem(boom.id, { name: 'boom' }, null);
+  const failed = await call(`/api/items/${boom.id}/offers/search`);
+  assert.equal(failed.status, 200);
+  assert.deepEqual(failed.data.candidates, []);
+  assert.match(failed.data.note, /Could not ask About You: About You is down/);
+  assert.equal(failed.data.links.length, 3);
+  assert.equal((await call('/api/items/99999/offers/search')).status, 404);
 });

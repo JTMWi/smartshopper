@@ -18,7 +18,12 @@ Open the card of a watched item and choose **Add another shop** (or share the ot
 - same barcode (GTIN) for that size: certain;
 - otherwise brand, name and colour are compared (colour words in Dutch, French, German and English count as equal): likely, possible or unlikely, with the reasons listed.
 
-Nothing is saved until you press **Yes, this is the same item**. After that every daily check reads every shop. Each shop alerts on its own when its price for your size is in stock and reaches your target price, or your discount measured against the price when you added the item, and the alert links to that shop. A failed check at one shop only shows on that shop. Shops are never searched automatically: some block automated search pages, so you add the link yourself.
+Nothing is saved until you press **Yes, this is the same item**. After that every daily check reads every shop. Each shop alerts on its own when its price for your size is in stock and reaches your target price, or your discount measured against the price when you added the item, and the alert links to that shop. A failed check at one shop only shows on that shop. **Finding the item at the other shops.** In the same form the app offers:
+
+- *About You, found for you.* About You's storefront API can be asked for a barcode. If the item you watch has a barcode (Zalando and About You both publish one per size), the same barcode at About You is shown as a certain match; otherwise look-alikes by brand and name are shown. Pick one with "Check this one", then confirm as above.
+- *Search links* for Zalando, About You and De Bijenkorf, filled in with brand and model. Zalando and De Bijenkorf refuse automated search pages and De Bijenkorf publishes no barcode, so you open the search, find the item and share its link back.
+
+About You product pages contain no product data in their HTML, so About You links are read through that same storefront API, both when you add them and in the daily check. The API is unofficial: if it ever stops answering, the item shows "check failed" for that shop only. Run `npm run probe-aboutyou -- <About You product link>` once on the server to see the sizes, barcodes and prices as the app reads them, and compare with the page. Zalando and De Bijenkorf are read from the server's own (home) connection; they answer 403 to datacenter addresses.
 
 ## Install on the server
 

@@ -138,12 +138,35 @@ async function showFinder() {
   const id = attachId();
   const box = $('#finder');
   const ul = $('#finder-links');
+  const cl = $('#finder-candidates');
   ul.replaceChildren();
+  cl.replaceChildren();
+  $('#finder-note').textContent = '';
   box.hidden = true;
   if (!id) return;
   try {
-    const { links } = await api(`/api/items/${id}/offers/search`);
-    if (attachId() !== id || !links.length) return;
+    const { links, candidates = [], note } = await api(`/api/items/${id}/offers/search`);
+    if (attachId() !== id) return;
+    $('#finder-note').textContent = note || (candidates.length ? '' : 'Nothing found automatically.');
+    for (const c of candidates) {
+      const li = document.createElement('li');
+      if (c.image) { const img = document.createElement('img'); img.src = c.image; img.alt = ''; li.append(img); }
+      const t = document.createElement('div');
+      t.className = 'c-text';
+      const title = document.createElement('div');
+      title.textContent = `${c.brand ? c.brand + ' ' : ''}${c.name}`;
+      const sub = document.createElement('div');
+      sub.className = 'c-sub';
+      sub.textContent = `${c.shop}${c.color ? ' · ' + c.color : ''} · ${c.match.level === 'certain' ? 'same barcode' : c.match.level + ' match'}`;
+      t.append(title, sub);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'secondary';
+      b.textContent = 'Check this one';
+      b.setAttribute('aria-label', `Check ${c.brand ? c.brand + ' ' : ''}${c.name} at ${c.shop}`);
+      b.addEventListener('click', () => { $('#url').value = c.url; matchedFor = null; syncMode(); lookup(); });
+      li.append(t, b);
+      cl.append(li);
+    }
     for (const l of links) {
       const li = document.createElement('li');
       const a = document.createElement('a');
@@ -153,7 +176,7 @@ async function showFinder() {
       li.append(a);
       ul.append(li);
     }
-    box.hidden = false;
+    box.hidden = !links.length && !candidates.length && !note;
   } catch {
     // The links are a convenience; pasting a link still works.
   }

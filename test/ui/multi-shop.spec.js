@@ -128,6 +128,24 @@ test('a link shared while items exist can be attached to an item from the form',
   await expect(page.locator('li.item').first().locator('.offers li')).toHaveCount(2);
 });
 
+test('Add another shop offers a found candidate and search links; one tap checks it, then confirm adds it', async ({ page }) => {
+  await watchDress(page);
+  await page.locator('li.item').first().getByRole('button', { name: 'Add another shop' }).click();
+  const cand = page.locator('#finder-candidates li');
+  await expect(cand).toHaveCount(1);
+  await expect(cand).toContainText('Swing Cocktailjurk');
+  await expect(cand).toContainText('same barcode');
+  const links = page.locator('#finder-links a');
+  await expect(links).toHaveCount(3);
+  await expect(links.first()).toHaveAttribute('href', /zalando\.be\/catalogus\/\?q=Swing%20cocktailjurk/);
+  await expect(links.first()).toHaveAttribute('target', '_blank');
+  await cand.getByRole('button', { name: /Check Swing Cocktailjurk/ }).click();
+  await expect(page.getByLabel('Product link')).toHaveValue(stack.shopBase + '/other-dress');
+  await expect(page.locator('#match')).toContainText('Same item: the barcode matches.');
+  await page.getByRole('button', { name: 'Yes, this is the same item: add this shop' }).click();
+  await expect(page.locator('li.item').first().locator('.offers li')).toHaveCount(2);
+});
+
 test('the multi-shop card and the attach form have no accessibility violations', async ({ page }) => {
   await watchDress(page);
   await addOtherShop(page, stack.shopBase + '/other-dress');
