@@ -182,6 +182,29 @@ async function showFinder() {
   }
 }
 
+/** A link that looks like something already tracked: one tap to add it there as another shop. */
+function showSimilar(list) {
+  const box = $('#similar');
+  box.replaceChildren();
+  box.hidden = list.length === 0;
+  if (!list.length) return;
+  const p = document.createElement('p');
+  p.textContent = list[0].match.level === 'certain' || list[0].match.level === 'likely' ? 'You may already track this item' : 'This might be an item you already track';
+  const ul = document.createElement('ul');
+  for (const s of list) {
+    const li = document.createElement('li');
+    const t = document.createElement('span');
+    t.textContent = `${s.brand ? s.brand + ' ' : ''}${s.name}${s.size ? ' (' + s.size + ')' : ''} · ${s.match.level === 'certain' ? 'same barcode' : s.match.level + ' match'}`;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'secondary'; b.textContent = 'Add as another shop';
+    b.setAttribute('aria-label', `Add as another shop for ${s.brand ? s.brand + ' ' : ''}${s.name}`);
+    b.addEventListener('click', () => { $('#attach').value = String(s.itemId); matchedFor = null; showSimilar([]); syncMode(); showFinder(); lookup(); });
+    li.append(t, b);
+    ul.append(li);
+  }
+  box.append(p, ul);
+}
+
 function syncMode() {
   const attaching = attachId() !== null;
   $('#target-row').hidden = attaching;
@@ -233,9 +256,10 @@ async function lookup() {
   if (!url) return;
   msg('#add-msg', 'Looking up…');
   $('#preview').hidden = true;
+  $('#similar').hidden = true;
   try {
     const target = attachId();
-    const { product, variant, match, duplicate } = await api(target ? `/api/items/${target}/offers/lookup` : '/api/lookup', { method: 'POST', body: { url, size: $('#size').value.trim() || null } });
+    const { product, variant, match, duplicate, similar = [] } = await api(target ? `/api/items/${target}/offers/lookup` : '/api/lookup', { method: 'POST', body: { url, size: $('#size').value.trim() || null } });
     const pv = $('#preview');
     pv.replaceChildren();
     if (product.image) { const img = document.createElement('img'); img.src = product.image; img.alt = ''; pv.append(img); }
@@ -248,6 +272,7 @@ async function lookup() {
     pv.hidden = false;
     $('#sizes').replaceChildren(...product.variants.filter((v) => v.size).map((v) => { const o = document.createElement('option'); o.value = v.size; o.label = v.available ? `${v.size} – ${fmt(v.price, v.currency)}` : `${v.size} – sold out`; return o; }));
     msg('#add-msg', '');
+    showSimilar(target ? [] : similar);
     if (target && match) {
       matchedFor = duplicate ? null : formKey();
       showMatch(match);

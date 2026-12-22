@@ -87,6 +87,21 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     return { product, variant, finalUrl, match, duplicate: item.offers.some((o) => o.url === finalUrl) };
   }
 
+  /** Items already watched that this page may be the same as, best first. */
+  function similarItems(product, variant, finalUrl, size) {
+    const out = [];
+    for (const item of db.listItems()) {
+      if (item.offers.some((o) => o.url === finalUrl)) continue;
+      const known = item.offers.map((o) => o.gtin).filter(Boolean);
+      // With no size chosen any size's barcode may match; with a size only that size's counts.
+      const gtin = size ? variant?.gtin : product.variants.map((v) => v.gtin).find((g) => g && known.includes(g)) ?? null;
+      const match = compareItems({ brand: item.brand, name: item.name, color: item.color, gtins: known }, { brand: product.brand, name: product.name, color: product.color, gtin });
+      if (match.level === 'unlikely') continue;
+      out.push({ itemId: item.id, name: item.name, brand: item.brand, image: item.image, size: item.size, shop: item.shop, match });
+    }
+    return out.sort((a, b) => b.match.score - a.match.score).slice(0, 3);
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
@@ -116,8 +131,8 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
 
     if (p === '/api/lookup' && method === 'POST') {
       const body = await readJson(req);
-      const { product, variant } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
-      return send(res, 200, { product, variant });
+      const { product, variant, finalUrl } = await lookup(String(body.url || ''), body.size || null, fetchOpts);
+      return send(res, 200, { product, variant, similar: similarItems(product, variant, finalUrl, body.size) });
     }
 
     if (p === '/api/items' && method === 'POST') {

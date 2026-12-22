@@ -146,6 +146,28 @@ test('Add another shop offers a found candidate and search links; one tap checks
   await expect(page.locator('li.item').first().locator('.offers li')).toHaveCount(2);
 });
 
+test('a new link that matches a tracked item is offered as another shop for it in one tap', async ({ page }) => {
+  await watchDress(page);
+  await page.goto(`${stack.base}/add?url=${encodeURIComponent(stack.shopBase + '/other-dress')}`);
+  const box = page.locator('#similar');
+  await expect(box).toContainText('You may already track this item');
+  await expect(box).toContainText('same barcode');
+  await box.getByRole('button', { name: /Add as another shop for/ }).click();
+  await expect(box).toBeHidden();
+  await expect(page.getByLabel('What is this link?')).not.toHaveValue('');
+  await expect(page.locator('#match')).toContainText('Same item');
+  await page.getByRole('button', { name: 'Yes, this is the same item: add this shop' }).click();
+  await expect(page.locator('li.item')).toHaveCount(1);
+  await expect(page.locator('li.item .offers li')).toHaveCount(2);
+});
+
+test('an unrelated new link shows no suggestion and stays a new item', async ({ page }) => {
+  await watchDress(page);
+  await page.goto(`${stack.base}/add?url=${encodeURIComponent(stack.shopBase + '/jeans')}`);
+  await expect(page.locator('#preview')).toContainText('JACK & JONES');
+  await expect(page.locator('#similar')).toBeHidden();
+});
+
 test('the multi-shop card and the attach form have no accessibility violations', async ({ page }) => {
   await watchDress(page);
   await addOtherShop(page, stack.shopBase + '/other-dress');

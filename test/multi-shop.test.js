@@ -326,3 +326,16 @@ test('API: search returns shop search links plus candidates, and survives a fail
   assert.equal(failed.data.links.length, 3);
   assert.equal((await call('/api/items/99999/offers/search')).status, 404);
 });
+
+test('API: a plain look-up lists tracked items the page may be the same as', async () => {
+  const item = await addDress();
+  const withSize = await call('/api/lookup', { method: 'POST', body: { url: `${shopBase}/other-dress`, size: '36' } });
+  const top = withSize.data.similar.find((s) => s.itemId === item.id);
+  assert.equal(top.match.level, 'certain');
+  const noSize = await call('/api/lookup', { method: 'POST', body: { url: `${shopBase}/other-dress` } });
+  assert.equal(noSize.data.similar.find((s) => s.itemId === item.id).match.level, 'certain', 'any size barcode counts when no size is chosen');
+  const names = await call('/api/lookup', { method: 'POST', body: { url: `${shopBase}/nogtin-dress` } });
+  assert.equal(names.data.similar.find((s) => s.itemId === item.id).match.level, 'likely');
+  const unrelated = await call('/api/lookup', { method: 'POST', body: { url: `${shopBase}/jeans` } });
+  assert.deepEqual(unrelated.data.similar, []);
+});
