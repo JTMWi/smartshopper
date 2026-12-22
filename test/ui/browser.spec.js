@@ -71,6 +71,61 @@ test('a product found in the browser links straight to an item already tracked',
   await expect(page.locator('li.item .offers li')).toHaveCount(2);
 });
 
+async function watchDress(page) {
+  await signIn(page, stack.base);
+  await page.getByText('Watch a new item').click();
+  await page.getByLabel('Product link').fill(stack.shopBase + '/dress.html');
+  await page.getByLabel(/^Size/).fill('36');
+  await page.getByLabel('Alert at price (€)').fill('150');
+  await page.getByRole('button', { name: 'Start watching' }).click();
+  await expect(page.locator('li.item')).toHaveCount(1);
+}
+
+test('a search button of an item opens that shop here, and Import sends the product to that item', async ({ page }) => {
+  await watchDress(page);
+  await page.locator('li.item').first().getByRole('button', { name: 'Add another shop' }).click();
+  await expect(page.locator('#finder-how')).toContainText('tap Import');
+  // The search is a button here, not a link to a new tab.
+  await expect(page.locator('#finder-links a')).toHaveCount(0);
+  await page.locator('#finder-links').getByRole('button', { name: 'Search About You' }).click();
+  await expect(page.locator('#bv-view')).toBeVisible();
+  await expect(page.locator('#bv-where')).toContainText('Stand-in shop');
+  await expect(page.locator('#bv-target')).toContainText('Looking for another shop for Swing Cocktailjurk - green (36)');
+  const importBtn = page.getByRole('button', { name: 'Import into: Swing Cocktailjurk - green (36)' });
+  await expect(importBtn).toBeVisible();
+  // Open the product from the "search results", then import it.
+  await expect.poll(async () => page.locator('#bv-shot').evaluate((i) => i.naturalWidth)).toBeGreaterThan(0);
+  const box = await page.locator('#bv-shot').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + (40 / 760) * box.height);
+  await expect(page.locator('#bv-where')).toContainText('/other-dress');
+  await importBtn.click();
+  await expect(page.getByLabel('What is this link?')).toHaveValue(/^\d+$/);
+  await expect(page.getByLabel('Product link')).toHaveValue(stack.shopBase + '/other-dress');
+  await expect(page.locator('#match')).toContainText('Same item: the barcode matches.');
+  // Nothing is added before she confirms.
+  await expect(page.locator('li.item .offers')).toBeHidden();
+  await page.getByRole('button', { name: 'Yes, this is the same item: add this shop' }).click();
+  await expect(page.locator('li.item').first().locator('.offers li')).toHaveCount(2);
+});
+
+test('Import on a page that is not a product says so and adds nothing; the item is remembered after a reload', async ({ page }) => {
+  await watchDress(page);
+  await page.locator('li.item').first().getByRole('button', { name: 'Add another shop' }).click();
+  await page.locator('#finder-links').getByRole('button', { name: 'Search About You' }).click();
+  await expect(page.locator('#bv-target')).toBeVisible();
+  await page.reload();
+  await page.getByText('Browse a shop').click();
+  const importBtn = page.getByRole('button', { name: /^Import into: Swing/ });
+  await importBtn.click();
+  await expect(page.locator('#add-msg')).toContainText('no product data');
+  await expect(page.getByRole('button', { name: 'Yes, this is the same item: add this shop' })).toBeDisabled();
+  // "Not for this item" turns the button back into the plain one.
+  await page.getByText('Browse a shop').scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Not for this item' }).click();
+  await expect(page.getByRole('button', { name: 'Use this page' })).toBeVisible();
+  await expect(page.locator('#bv-target')).toBeHidden();
+});
+
 test('typing goes into the field that was tapped; the scroll buttons move the page', async ({ page }) => {
   await openStandIn(page);
   const box = await page.locator('#bv-shot').boundingBox();

@@ -95,3 +95,6 @@ select { appearance: auto; }
 .bv-tools button { flex: 1; margin: 0; padding: 8px 6px; }
 .bv-type button { margin: 0; flex: 0 0 auto; }
 #bv-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0; }
+.bv-target { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.finder-links button { margin: 0; padding: 6px 12px; }
+.linklike { background: none; border: 0; padding: 0; margin: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; width: auto; min-height: 24px; }

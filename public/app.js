@@ -167,13 +167,26 @@ async function showFinder() {
       li.append(t, b);
       cl.append(li);
     }
+    $('#finder-how').textContent = bv.on
+      ? 'Or search a shop here in the app, open the right product and tap Import:'
+      : 'Or find it yourself at another shop, then share that product link back to SmartShopper:';
     for (const l of links) {
       const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = `Search ${l.name}`;
-      a.title = `Searches for: ${l.query}`;
-      li.append(a);
+      if (bv.on) {
+        // With the in-app browser the search opens here, and Import sends the product straight to this item.
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'secondary';
+        b.textContent = `Search ${l.name}`;
+        b.title = `Searches for: ${l.query}`;
+        b.addEventListener('click', () => bvSearchFor(id, l.url));
+        li.append(b);
+      } else {
+        const a = document.createElement('a');
+        a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = `Search ${l.name}`;
+        a.title = `Searches for: ${l.query}`;
+        li.append(a);
+      }
       ul.append(li);
     }
     box.hidden = !links.length && !candidates.length && !note;
@@ -240,6 +253,7 @@ async function init() {
   $('#notifier-hint').hidden = s.notifiers.length > 0;
   await load();
   initPush().catch(() => {});
+  bv.on = !!s.browser;
   if (s.browser) initBrowser().catch(() => {});
   // Opened through the share sheet or an iOS Shortcut: /add?url=…
   const params = new URLSearchParams(location.search);
@@ -321,11 +335,37 @@ async function initPush() {
 }
 
 // ---- In-app browser: a picture of a Chrome on the server, steered from here ----
-const bv = { viewport: { width: 390, height: 760 }, open: false, timer: null, busy: false };
+const bv = { viewport: { width: 390, height: 760 }, open: false, timer: null, busy: false, on: false, target: Number(sessionStorage.getItem('bvTarget')) || null };
+
+const itemLabel = (it) => `${it.brand ? it.brand + ' ' : ''}${it.name}${it.size ? ' (' + it.size + ')' : ''}`;
+/** The tracked item the browser is searching another shop for, if it still exists. */
+const bvTargetItem = () => items.find((it) => it.id === bv.target) || null;
+
+function bvSetTarget(id) {
+  bv.target = id || null;
+  if (bv.target) sessionStorage.setItem('bvTarget', String(bv.target));
+  else sessionStorage.removeItem('bvTarget');
+  bvShowTarget();
+}
+
+function bvShowTarget() {
+  const it = bvTargetItem();
+  $('#bv-target').hidden = !it;
+  $('#bv-target-name').textContent = it ? itemLabel(it) : '';
+  $('#bv-use').textContent = it ? `Import into: ${itemLabel(it)}` : 'Use this page';
+}
+
+/** A search button of a tracked item: open that shop's search here and remember which item it is for. */
+async function bvSearchFor(id, url) {
+  bvSetTarget(id);
+  await bvOpen(url);
+  $('#browse').scrollIntoView({ block: 'start' });
+}
 
 function bvPaint(state) {
   bv.open = !!state?.open;
   $('#bv-view').hidden = !bv.open;
+  bvShowTarget();
   clearInterval(bv.timer);
   if (!bv.open) return;
   bv.url = state.url;
@@ -404,7 +444,8 @@ async function initBrowser() {
     if (a === 'back') bvSend({ type: 'back' });
     if (a === 'up') bvSend({ type: 'scroll', dy: -600 });
     if (a === 'down') bvSend({ type: 'scroll', dy: 600 });
-    if (a === 'close') { await api('/api/browser/close', { method: 'POST' }).catch(() => {}); bvPaint({ open: false }); }
+    if (a === 'close') { await api('/api/browser/close', { method: 'POST' }).catch(() => {}); bvSetTarget(null); bvPaint({ open: false }); }
+    if (a === 'forget') bvSetTarget(null);
   });
   $('#bv-type').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -419,6 +460,9 @@ async function initBrowser() {
     if (!now.open) return;
     $('#add').open = true;
     $('#url').value = now.url;
+    // Opened from an item's search button: the page goes to that item, compared and confirmed as usual.
+    const target = bvTargetItem();
+    if (target) { $('#attach').value = String(target.id); $('#size').value = ''; showFinder(); }
     matchedFor = null;
     syncMode();
     $('#add').scrollIntoView({ block: 'start' });

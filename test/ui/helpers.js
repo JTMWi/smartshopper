@@ -35,7 +35,7 @@ export async function startStack(envOverrides = {}, { host = '127.0.0.1', browse
   const shopBase = `http://127.0.0.1:${shopServer.address().port}`;
   const notifier = buildNotifier({ NTFY_URL: `http://127.0.0.1:${ntfyServer.address().port}/dorina` });
   const remoteBrowser = browser ? createRemoteBrowser({ extraHosts: ['127.0.0.1'], log: { warn() {}, error() {}, info() {} } }) : undefined;
-  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...(browser ? { IN_APP_BROWSER: 'true' } : {}), ...envOverrides }, { db: openMemoryDb(), notifier, remoteBrowser, finder: async () => ({ candidates: [{ shop: 'About You', name: 'Cocktailjurk', brand: 'Swing', color: 'Groen', url: `${shopBase}/other-dress`, source: 'barcode', match: { level: 'certain', score: 1, same: ['same barcode (GTIN) for this size'], differ: [] } }] }), fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
+  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...(browser ? { IN_APP_BROWSER: 'true' } : {}), ...envOverrides }, { db: openMemoryDb(), notifier, remoteBrowser, ...(browser ? { links: () => [{ key: 'aboutyou', name: 'About You', query: 'Swing cocktailjurk', url: `${shopBase}/browse` }] } : {}), finder: async () => ({ candidates: [{ shop: 'About You', name: 'Cocktailjurk', brand: 'Swing', color: 'Groen', url: `${shopBase}/other-dress`, source: 'barcode', match: { level: 'certain', score: 1, same: ['same barcode (GTIN) for this size'], differ: [] } }] }), fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
   await new Promise((r) => server.listen(0, host, r));
   const base = `http://${host}:${server.address().port}`;
   return {

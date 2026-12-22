@@ -31,6 +31,8 @@ About You product pages contain no product data in their HTML, so About You link
 
 Shops do not allow their pages to be shown inside another site, so the app cannot embed them. With `IN_APP_BROWSER=true` the server runs a real Chrome instead and the app shows a live picture of it: tap the picture to click, swipe or use the arrows to scroll, type through the field under it. **Use this page** puts the product on screen into the normal form, where it is tracked as a new item or, if it matches one you already track, added to it as another shop.
 
+With the browser on, the **Search About You**, **Search Zalando** and **Search De Bijenkorf** buttons under "Add another shop" open that shop's search here instead of in a new tab. Open the right product and tap **Import into: …**: the link goes straight to that item, with the usual comparison and your confirmation before anything is added.
+
 - It is an ordinary Chrome from your home connection with a normal Chrome name and Belgian language settings, steered one action at a time by you. It does not fake a fingerprint, script mouse movement or solve CAPTCHAs; if a shop shows a CAPTCHA you solve it in the picture. A shop may still refuse it, in which case use the share link.
 - It only opens Zalando, About You, De Bijenkorf, ASOS and Amazon, and nothing in it can load from a private network address, so it cannot reach your home network. ASOS and Amazon are there for browsing; their terms forbid automated reading, so think twice before tracking their items daily.
 - It needs the image with Chrome: `ghcr.io/jtmwi/smartshopper:browser` (about 1.5 GB larger) and `shm_size: 1gb` in the compose file. One browser per signed-in user, closed after five minutes without use.

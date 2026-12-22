@@ -23,7 +23,7 @@ function parseRule(input) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, pushSender, remoteBrowser, log = console } = {}) {
+export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, links: linksFor = searchLinks, pushSender, remoteBrowser, log = console } = {}) {
   db ??= openDb(env.DATA_DIR || './data');
   const push = buildPush(db, env, { sender: pushSender });
   notifier ??= buildNotifier(env, { log, push });
@@ -230,7 +230,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
       const sub = om[2];
       if (sub === 'search' && method === 'GET') {
         const fallbackCountry = env.SEARCH_COUNTRY || 'be';
-        const links = searchLinks(item, { fallbackCountry });
+        const links = linksFor(item, { fallbackCountry });
         try {
           const found = await finder(item, { fallbackCountry, aboutYou: aboutYouOn, braveKey: env.BRAVE_API_KEY, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
           return send(res, 200, { links, candidates: found.candidates, note: found.note });
