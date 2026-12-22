@@ -1,17 +1,24 @@
+# SmartShopper on the home server or VPS.
+#   cp .env.example .env   # set APP_PASSWORD and NTFY_URL at least
+#   docker compose up -d --build
+# The app listens on 127.0.0.1:3000 only; put Pangolin (HTTPS) in front and
+# set COOKIE_SECURE=true and TRUSTED_PROXY_HOPS=1 in .env.
 services:
-  tracker:
+  smartshopper:
     build: .
+    # To run the image CI publishes instead of building locally, replace the
+    # line above with the next one (needs `docker login ghcr.io` while the
+    # repository is private):
     # image: ghcr.io/jtmwi/smartshopper:latest
     container_name: smartshopper
     restart: unless-stopped
     env_file: .env
     environment:
       DATA_DIR: /data
-      COOKIE_SECURE: "true"
-      TRUSTED_PROXY_HOPS: "1"
+      PORT: "3000"
     volumes:
-      - tracker-data:/data
+      - smartshopper-data:/data
     ports:
       - "127.0.0.1:3000:3000"
 volumes:
-  tracker-data:
+  smartshopper-data:
