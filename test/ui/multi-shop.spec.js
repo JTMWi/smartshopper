@@ -59,6 +59,18 @@ test('the add button stays disabled until the comparison is on screen, and an un
   await expect(confirm).toBeDisabled();
 });
 
+test('a shop that refuses the server is named in the message, for a new item and for another shop', async ({ page }) => {
+  await watchDress(page);
+  await addOtherShop(page, stack.shopBase + '/blocked');
+  await expect(page.locator('#add-msg')).toContainText('The shop refused to show this page to the server (HTTP 403)');
+  await expect(page.locator('#add-msg')).not.toContainText('Something went wrong');
+  await expect(page.getByRole('button', { name: 'Yes, this is the same item: add this shop' })).toBeDisabled();
+  await page.getByLabel('What is this link?').selectOption('');
+  await page.getByLabel('Product link').fill(stack.shopBase + '/blocked?again');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.locator('#add-msg')).toContainText('HTTP 403');
+});
+
 test('a link whose size does not exist at the other shop explains the sizes and adds nothing', async ({ page }) => {
   await watchDress(page);
   await addOtherShop(page, stack.shopBase + '/jeans');

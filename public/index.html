@@ -36,7 +36,7 @@
           <div id="finder" class="finder" hidden>
             <ul id="finder-candidates" class="candidates"></ul>
             <p id="finder-note" class="hint"></p>
-            <p class="hint">Or find it yourself at another shop, then share that product link back to SmartShopper:</p>
+            <p class="hint" id="finder-how">Or find it yourself at another shop, then share that product link back to SmartShopper:</p>
             <ul id="finder-links" class="finder-links"></ul>
           </div>
         </div>
@@ -65,6 +65,32 @@
         <button type="submit" id="submit-add">Start watching</button>
         <p class="msg" id="add-msg" role="status"></p>
       </form>
+    </details>
+
+    <details id="browse" class="card" hidden>
+      <summary>Browse a shop</summary>
+      <p class="hint">A browser on the server shows the shop here. Tap the picture to click, swipe to scroll. Only the shops below can be opened.</p>
+      <div id="bv-shops" class="finder-links bv-shops"></div>
+      <div id="bv-view" hidden>
+        <p id="bv-target" class="bv-target" hidden>Looking for another shop for <strong id="bv-target-name"></strong>. Open the right product page, then tap Import. <button type="button" class="linklike" data-bv="forget">Not for this item</button></p>
+        <p id="bv-where" class="hint" role="status"></p>
+        <div id="bv-frame" class="bv-frame"><img id="bv-shot" alt="Live picture of the shop page" draggable="false"></div>
+        <div class="bv-tools">
+          <button type="button" class="secondary" data-bv="back">Back</button>
+          <button type="button" class="secondary" data-bv="up" aria-label="Scroll up">▲</button>
+          <button type="button" class="secondary" data-bv="down" aria-label="Scroll down">▼</button>
+          <button type="button" class="secondary" data-bv="close">Close</button>
+        </div>
+        <form id="bv-type" class="bv-type">
+          <label for="bv-text">Type into the page <span class="hint">(tap a field in the picture first)</span></label>
+          <div class="row2">
+            <input id="bv-text" autocomplete="off" autocapitalize="off">
+            <button type="submit" class="secondary">Send</button>
+          </div>
+        </form>
+        <button type="button" id="bv-use">Use this page</button>
+        <p class="msg" id="bv-msg" role="status"></p>
+      </div>
     </details>
 
     <div class="toolbar">

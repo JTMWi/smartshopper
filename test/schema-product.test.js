@@ -57,3 +57,40 @@ test('broken JSON-LD blocks are skipped, good ones kept', () => {
   const html = `<script type="application/ld+json">{not json</script>${bijenkorfPage()}`;
   assert.equal(parseProduct(html, 'u').variants.length, 1);
 });
+
+const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
+
+test('De Bijenkorf flavour: a Product with one entry per size in hasVariant', () => {
+  const p = parseProduct(ld({
+    '@type': 'Product', name: 'Sandro Mini jurk', brand: { name: 'Sandro' }, color: 'Zwart', sku: '240301572000000', size: '38',
+    offers: { '@type': 'Offer', price: 265, priceCurrency: 'EUR', availability: 'https://schema.org/InStock' },
+    hasVariant: ['36', '38', '40'].map((size, i) => ({
+      '@type': 'Product', size, sku: `24030157200000${i}`,
+      offers: { '@type': 'Offer', price: 265 - i, priceCurrency: 'EUR', availability: i === 2 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock' },
+    })),
+  }), 'https://www.debijenkorf.be/d/x');
+  assert.deepEqual(p.variants.map((v) => v.size), ['36', '38', '40']);
+  assert.equal(pickVariant(p.variants, '40').available, false);
+  assert.equal(pickVariant(p.variants, '38').price, 264);
+  assert.equal(p.variants[0].gtin, null);
+});
+
+test('hasVariant without prices falls back to the page\'s own offer', () => {
+  const p = parseProduct(ld({ '@type': 'Product', name: 'Jurk', size: '38', offers: { price: 99 }, hasVariant: [{ '@type': 'Product', size: '36' }] }), 'https://x/p');
+  assert.equal(p.variants.length, 1);
+  assert.equal(p.variants[0].price, 99);
+});
+
+test('odd product data never crashes the reader', () => {
+  const odd = [
+    { '@type': 'ProductGroup', name: 'x', hasVariant: [null, 'https://x/1', 7, { offers: { price: 1 } }] },
+    { '@type': 'ProductGroup', name: 'x', hasVariant: [null] },
+    { '@type': 'Product', name: 5, brand: ['A'], color: ['x'], offers: 'https://x' },
+    { '@type': 'Product', name: { name: { name: 3 } }, offers: { price: 1, itemOffered: null, priceSpecification: null } },
+    { '@type': 'Product', name: 'x', offers: { offers: [null, 4] } },
+    { '@graph': { '@type': 'Product' } },
+    'hello', 42, null,
+  ];
+  for (const o of odd) assert.doesNotThrow(() => parseProduct(ld(o), 'https://x/p'), JSON.stringify(o));
+  assert.equal(parseProduct(ld(odd[0]), 'https://x/p').variants.length, 1);
+});

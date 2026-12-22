@@ -11,6 +11,7 @@ import { compareItems } from './lib/match.js';
 import { searchLinks } from './lib/search-links.js';
 import { findCandidates } from './lib/finder.js';
 import { buildPush } from './lib/webpush.js';
+import { createRemoteBrowser } from './lib/remote-browser.js';
 
 function parseRule(input) {
   try {
@@ -22,10 +23,13 @@ function parseRule(input) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, pushSender, log = console } = {}) {
+export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, links: linksFor = searchLinks, pushSender, remoteBrowser, log = console } = {}) {
   db ??= openDb(env.DATA_DIR || './data');
   const push = buildPush(db, env, { sender: pushSender });
   notifier ??= buildNotifier(env, { log, push });
+  // The in-app browser is opt-in: it needs Chrome on the server (see README).
+  const browserOn = env.IN_APP_BROWSER === 'true';
+  remoteBrowser ??= browserOn ? createRemoteBrowser({ log }) : null;
   // About You's storefront API is unofficial: one switch turns off every use of it.
   const aboutYouOn = env.ABOUTYOU_API !== 'false';
   fetchOpts = aboutYouOn ? fetchOpts : { ...fetchOpts, aboutYouApi: false };
@@ -58,7 +62,18 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     const file = path.normalize(path.join(root, rel));
     if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found');
     const ext = path.extname(file);
-    res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': ext === '.html' ? 'no-store' : 'public, max-age=3600', ...securityHeaders(env) });
+    // The page and its scripts must always be from the same release: after an
+    // update an old cached script next to a new page leaves buttons dead. So
+    // the browser asks every time ("no-cache") and gets a tiny 304 when
+    // nothing changed.
+    const st = fs.statSync(file);
+    const etag = `"${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
+    const headers = { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': ext === '.html' ? 'no-store' : 'no-cache', etag, ...securityHeaders(env) };
+    if (ext !== '.html' && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    res.writeHead(200, headers);
     fs.createReadStream(file).pipe(res);
   }
 
@@ -124,9 +139,10 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     }
 
     const sid = auth.sessionFrom(req);
-    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn });
+    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn, browser: !!(browserOn && remoteBrowser) });
     if (!sid) return send(res, 401, { error: 'Please sign in' });
     const uid = db.getSession(sid).user_id;
+    req.signedIn = true;
     const user = db.getUser(uid);
     /** One of this user's items, or null: other users' items are invisible. */
     const ownItem = (id) => {
@@ -136,6 +152,18 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
 
     // CSRF: every state-changing call must carry the custom header.
     if (method !== 'GET' && req.headers['x-requested-with'] !== 'tracker') return send(res, 403, { error: 'Missing request header' });
+
+    // In-app browser: one per user, shops only.
+    if (p.startsWith('/api/browser')) {
+      if (!browserOn || !remoteBrowser) return send(res, 404, { error: 'The in-app browser is switched off on this server' });
+      if (p === '/api/browser/shops' && method === 'GET') return send(res, 200, { shops: remoteBrowser.shops(env.SEARCH_COUNTRY || 'be'), viewport: remoteBrowser.viewport, state: await remoteBrowser.state(uid) });
+      if (p === '/api/browser/open' && method === 'POST') return send(res, 200, { state: await remoteBrowser.open(uid, String((await readJson(req)).url || '')) });
+      if (p === '/api/browser/input' && method === 'POST') return send(res, 200, { state: await remoteBrowser.input(uid, await readJson(req)) });
+      if (p === '/api/browser/state' && method === 'GET') return send(res, 200, { state: await remoteBrowser.state(uid) });
+      if (p === '/api/browser/shot' && method === 'GET') return send(res, 200, await remoteBrowser.screenshot(uid), { 'content-type': 'image/jpeg' });
+      if (p === '/api/browser/close' && method === 'POST') { await remoteBrowser.close(uid); return send(res, 200, { ok: true }); }
+      return send(res, 404, { error: 'Not found' });
+    }
 
     // Web Push: the page asks for the key, subscribes from a tap, and sends the subscription here.
     if (p === '/api/push/key' && method === 'GET') return send(res, 200, { enabled: push.enabled, publicKey: push.publicKey, subscribed: db.listPush(uid).length });
@@ -202,13 +230,13 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
       const sub = om[2];
       if (sub === 'search' && method === 'GET') {
         const fallbackCountry = env.SEARCH_COUNTRY || 'be';
-        const links = searchLinks(item, { fallbackCountry });
+        const links = linksFor(item, { fallbackCountry });
         try {
           const found = await finder(item, { fallbackCountry, aboutYou: aboutYouOn, braveKey: env.BRAVE_API_KEY, api: { fetchImpl: fetchOpts?.fetchImpl, apiBase: fetchOpts?.aboutYouApiBase } });
           return send(res, 200, { links, candidates: found.candidates, note: found.note });
         } catch (e) {
           log.warn(`[finder] ${e.message}`);
-          return send(res, 200, { links, candidates: [], note: `Could not ask About You: ${e.message}` });
+          return send(res, 200, { links, candidates: [], note: `I could not search About You for you: ${e.message}. Use the links below to find the item yourself, then paste its link here.` });
         }
       }
       if (sub === 'lookup' && method === 'POST') {
@@ -281,13 +309,17 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
+      // An error that carries a status was written for Dorina ("Shop answered HTTP 403"): show it as it is.
+      // One without is a fault in this app: log it, and tell only someone signed in what it was.
       const status = e.status || 500;
-      if (status >= 500) log.error(e);
-      send(res, status, { error: status >= 500 ? 'Something went wrong' : e.message, sizes: e.sizes });
+      if (!e.status) log.error(e);
+      else if (status >= 500) log.warn(`[${req.method} ${req.url}] ${e.message}`);
+      const text = e.status ? e.message : req.signedIn ? `Something went wrong on the server: ${e.message}` : 'Something went wrong';
+      send(res, status, { error: text, sizes: e.sizes });
     });
   });
 
-  return { server, db, notifier, auth };
+  return { server, db, notifier, auth, remoteBrowser };
 }
 
 function securityHeaders(env) {

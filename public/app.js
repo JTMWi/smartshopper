@@ -167,13 +167,26 @@ async function showFinder() {
       li.append(t, b);
       cl.append(li);
     }
+    $('#finder-how').textContent = bv.on
+      ? 'Or search a shop here in the app, open the right product and tap Import:'
+      : 'Or find it yourself at another shop, then share that product link back to SmartShopper:';
     for (const l of links) {
       const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = `Search ${l.name}`;
-      a.title = `Searches for: ${l.query}`;
-      li.append(a);
+      if (bv.on) {
+        // With the in-app browser the search opens here, and Import sends the product straight to this item.
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'secondary';
+        b.textContent = `Search ${l.name}`;
+        b.title = `Searches for: ${l.query}`;
+        b.addEventListener('click', () => bvSearchFor(id, l.url));
+        li.append(b);
+      } else {
+        const a = document.createElement('a');
+        a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = `Search ${l.name}`;
+        a.title = `Searches for: ${l.query}`;
+        li.append(a);
+      }
       ul.append(li);
     }
     box.hidden = !links.length && !candidates.length && !note;
@@ -240,6 +253,8 @@ async function init() {
   $('#notifier-hint').hidden = s.notifiers.length > 0;
   await load();
   initPush().catch(() => {});
+  bv.on = !!s.browser;
+  if (s.browser) initBrowser().catch(() => {});
   // Opened through the share sheet or an iOS Shortcut: /add?url=…
   const params = new URLSearchParams(location.search);
   const shared = params.get('url') || params.get('text') || '';
@@ -317,6 +332,155 @@ async function initPush() {
       btn.disabled = false;
     }
   });
+}
+
+// ---- In-app browser: a picture of a Chrome on the server, steered from here ----
+const bv = { viewport: { width: 390, height: 760 }, open: false, timer: null, busy: false, on: false, target: Number(sessionStorage.getItem('bvTarget')) || null };
+
+const itemLabel = (it) => `${it.brand ? it.brand + ' ' : ''}${it.name}${it.size ? ' (' + it.size + ')' : ''}`;
+/** The tracked item the browser is searching another shop for, if it still exists. */
+const bvTargetItem = () => items.find((it) => it.id === bv.target) || null;
+
+function bvSetTarget(id) {
+  bv.target = id || null;
+  if (bv.target) sessionStorage.setItem('bvTarget', String(bv.target));
+  else sessionStorage.removeItem('bvTarget');
+  bvShowTarget();
+}
+
+function bvShowTarget() {
+  const it = bvTargetItem();
+  $('#bv-target').hidden = !it;
+  $('#bv-target-name').textContent = it ? itemLabel(it) : '';
+  $('#bv-use').textContent = it ? `Import into: ${itemLabel(it)}` : 'Use this page';
+}
+
+/** A search button of a tracked item: open that shop's search here and remember which item it is for. */
+async function bvSearchFor(id, url) {
+  bvSetTarget(id);
+  await bvOpen(url);
+  $('#browse').scrollIntoView({ block: 'start' });
+}
+
+function bvPaint(state) {
+  bv.open = !!state?.open;
+  $('#bv-view').hidden = !bv.open;
+  bvShowTarget();
+  clearInterval(bv.timer);
+  if (!bv.open) return;
+  bv.url = state.url;
+  $('#bv-where').textContent = `${state.title || ''} · ${state.url}`;
+  if (state.blocked) msg('#bv-msg', state.blocked, 'bad');
+  bvShot();
+  bv.timer = setInterval(bvPoll, 2000);
+}
+
+// Pages keep changing after an action (loading, a refused link): follow along.
+async function bvPoll() {
+  if (document.hidden || !$('#browse').open || bv.busy) return;
+  try {
+    const { state } = await api('/api/browser/state');
+    if (!state.open) return bvPaint(state);
+    bv.url = state.url;
+    $('#bv-where').textContent = `${state.title || ''} · ${state.url}`;
+    if (state.blocked) msg('#bv-msg', state.blocked, 'bad');
+    bvShot();
+  } catch { /* the next tick tries again */ }
+}
+
+function bvShot() {
+  $('#bv-shot').src = `/api/browser/shot?t=${Date.now()}`;
+}
+
+// Actions run one after the other, in the order they were made.
+function bvSend(ev) {
+  bv.queue = (bv.queue || Promise.resolve()).then(() => bvDo(ev));
+  return bv.queue;
+}
+
+async function bvDo(ev) {
+  bv.busy = true;
+  try {
+    const { state } = await api('/api/browser/input', { method: 'POST', body: ev });
+    if (!state.blocked) msg('#bv-msg', '');
+    bvPaint(state);
+  } catch (e) {
+    msg('#bv-msg', e.message, 'bad');
+  } finally {
+    bv.busy = false;
+  }
+}
+
+async function initBrowser() {
+  const { shops, viewport, state } = await api('/api/browser/shops');
+  bv.viewport = viewport;
+  $('#browse').hidden = false;
+  const box = $('#bv-shops');
+  box.replaceChildren(...shops.map((s) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'secondary'; b.textContent = s.name; b.dataset.url = s.url;
+    return b;
+  }));
+  box.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) bvOpen(b.dataset.url); });
+  bvPaint(state);
+
+  const img = $('#bv-shot');
+  let down = null;
+  const point = (e) => { const r = img.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * bv.viewport.width, y: ((e.clientY - r.top) / r.height) * bv.viewport.height, scale: bv.viewport.height / r.height }; };
+  img.addEventListener('pointerdown', (e) => { down = { ...point(e), cy: e.clientY }; img.setPointerCapture?.(e.pointerId); });
+  img.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const moved = e.clientY - down.cy;
+    const start = down;
+    down = null;
+    // A swipe scrolls the page the way a finger would; a tap clicks.
+    if (Math.abs(moved) > 12) bvSend({ type: 'scroll', dy: -moved * start.scale * 2 });
+    else bvSend({ type: 'click', x: start.x, y: start.y });
+  });
+  img.addEventListener('pointercancel', () => { down = null; });
+  img.addEventListener('wheel', (e) => { e.preventDefault(); bvSend({ type: 'scroll', dy: e.deltaY }); }, { passive: false });
+  $('#bv-view').addEventListener('click', async (ev) => {
+    const a = ev.target.closest('[data-bv]')?.dataset.bv;
+    if (a === 'back') bvSend({ type: 'back' });
+    if (a === 'up') bvSend({ type: 'scroll', dy: -600 });
+    if (a === 'down') bvSend({ type: 'scroll', dy: 600 });
+    if (a === 'close') { await api('/api/browser/close', { method: 'POST' }).catch(() => {}); bvSetTarget(null); bvPaint({ open: false }); }
+    if (a === 'forget') bvSetTarget(null);
+  });
+  $('#bv-type').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const t = $('#bv-text').value;
+    if (t) await bvSend({ type: 'type', text: t });
+    await bvSend({ type: 'key', key: 'Enter' });
+    $('#bv-text').value = '';
+  });
+  // The product on screen goes into the normal form: track it, or add it to an item already tracked.
+  $('#bv-use').addEventListener('click', async () => {
+    const { state: now } = await api('/api/browser/state');
+    if (!now.open) return;
+    $('#add').open = true;
+    $('#url').value = now.url;
+    // Opened from an item's search button: the page goes to that item, compared and confirmed as usual.
+    const target = bvTargetItem();
+    if (target) { $('#attach').value = String(target.id); $('#size').value = ''; showFinder(); }
+    matchedFor = null;
+    syncMode();
+    $('#add').scrollIntoView({ block: 'start' });
+    await lookup();
+  });
+}
+
+async function bvOpen(url) {
+  msg('#bv-msg', 'Opening…');
+  try {
+    const { state } = await api('/api/browser/open', { method: 'POST', body: { url } });
+    msg('#bv-msg', '');
+    $('#browse').open = true;
+    bvPaint(state);
+  } catch (e) {
+    msg('#bv-msg', e.message, 'bad');
+    $('#bv-view').hidden = false;
+  }
 }
 
 async function lookup() {

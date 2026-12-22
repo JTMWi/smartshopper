@@ -87,3 +87,14 @@ select { appearance: auto; }
 .howto li { margin-bottom: 8px; }
 .link-plain { color: var(--accent); font-weight: 600; text-decoration: none; }
 #push a { color: var(--accent); font-weight: 600; }
+.bv-shops { margin: 8px 0; }
+.bv-shops button { margin: 0; padding: 6px 12px; }
+.bv-frame { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); touch-action: none; max-width: 390px; margin: 0 auto; }
+.bv-frame img { display: block; width: 100%; height: auto; aspect-ratio: 390 / 760; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.bv-tools { display: flex; gap: 8px; margin-top: 8px; }
+.bv-tools button { flex: 1; margin: 0; padding: 8px 6px; }
+.bv-type button { margin: 0; flex: 0 0 auto; }
+#bv-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0; }
+.bv-target { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.finder-links button { margin: 0; padding: 6px 12px; }
+.linklike { background: none; border: 0; padding: 0; margin: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; width: auto; min-height: 24px; }

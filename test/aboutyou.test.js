@@ -121,3 +121,19 @@ test('finder: nothing to do when About You is already watched; country follows t
   await findCandidates(zalandoItem({ offers: [{ shop: 'zalando.nl', size: '36', gtin: '1' }] }), { api: { fetchImpl } });
   assert.equal(new URL(seen[0]).searchParams.get('shopId'), '545');
 });
+
+test('the API is asked as an ordinary browser would, and a refusal is said plainly', async () => {
+  let seen;
+  const fetchImpl = async (url, init) => { seen = init.headers; return { ok: true, status: 200, json: async () => ({ entities: [] }) }; };
+  await findByEan('4064901341870', 'be', { fetchImpl });
+  assert.match(seen['user-agent'], /Mozilla\/5\.0 .*Chrome/);
+  const refused = async () => ({ ok: false, status: 403, json: async () => ({}) });
+  await assert.rejects(findByEan('4064901341870', 'be', { fetchImpl: refused }), /About You refused the request from this server \(HTTP 403\)/);
+  await assert.rejects(getProduct(5, 'be', { fetchImpl: refused }), /refused the request/);
+});
+
+test('odd answers about sizes never crash the reader', async () => {
+  for (const variants of [{ a: 1 }, [null], 'x']) {
+    await assert.rejects(getProduct(1, 'nl', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ id: 1, attributes: null, images: null, variants }) }) }), /listed no sizes/);
+  }
+});
