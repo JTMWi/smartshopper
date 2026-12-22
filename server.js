@@ -11,6 +11,7 @@ import { compareItems } from './lib/match.js';
 import { searchLinks } from './lib/search-links.js';
 import { findCandidates } from './lib/finder.js';
 import { buildPush } from './lib/webpush.js';
+import { createRemoteBrowser } from './lib/remote-browser.js';
 
 function parseRule(input) {
   try {
@@ -22,10 +23,13 @@ function parseRule(input) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, pushSender, log = console } = {}) {
+export function createApp(env = process.env, { db, notifier, fetchOpts, finder = findCandidates, pushSender, remoteBrowser, log = console } = {}) {
   db ??= openDb(env.DATA_DIR || './data');
   const push = buildPush(db, env, { sender: pushSender });
   notifier ??= buildNotifier(env, { log, push });
+  // The in-app browser is opt-in: it needs Chrome on the server (see README).
+  const browserOn = env.IN_APP_BROWSER === 'true';
+  remoteBrowser ??= browserOn ? createRemoteBrowser({ log }) : null;
   // About You's storefront API is unofficial: one switch turns off every use of it.
   const aboutYouOn = env.ABOUTYOU_API !== 'false';
   fetchOpts = aboutYouOn ? fetchOpts : { ...fetchOpts, aboutYouApi: false };
@@ -124,7 +128,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     }
 
     const sid = auth.sessionFrom(req);
-    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn });
+    if (p === '/api/session' && method === 'GET') return send(res, 200, { loggedIn: !!sid, notifiers: [...notifier.targets, ...(push.enabled ? ['web push'] : [])], aboutYou: aboutYouOn, browser: !!(browserOn && remoteBrowser) });
     if (!sid) return send(res, 401, { error: 'Please sign in' });
     const uid = db.getSession(sid).user_id;
     const user = db.getUser(uid);
@@ -136,6 +140,18 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
 
     // CSRF: every state-changing call must carry the custom header.
     if (method !== 'GET' && req.headers['x-requested-with'] !== 'tracker') return send(res, 403, { error: 'Missing request header' });
+
+    // In-app browser: one per user, shops only.
+    if (p.startsWith('/api/browser')) {
+      if (!browserOn || !remoteBrowser) return send(res, 404, { error: 'The in-app browser is switched off on this server' });
+      if (p === '/api/browser/shops' && method === 'GET') return send(res, 200, { shops: remoteBrowser.shops(env.SEARCH_COUNTRY || 'be'), viewport: remoteBrowser.viewport, state: await remoteBrowser.state(uid) });
+      if (p === '/api/browser/open' && method === 'POST') return send(res, 200, { state: await remoteBrowser.open(uid, String((await readJson(req)).url || '')) });
+      if (p === '/api/browser/input' && method === 'POST') return send(res, 200, { state: await remoteBrowser.input(uid, await readJson(req)) });
+      if (p === '/api/browser/state' && method === 'GET') return send(res, 200, { state: await remoteBrowser.state(uid) });
+      if (p === '/api/browser/shot' && method === 'GET') return send(res, 200, await remoteBrowser.screenshot(uid), { 'content-type': 'image/jpeg' });
+      if (p === '/api/browser/close' && method === 'POST') { await remoteBrowser.close(uid); return send(res, 200, { ok: true }); }
+      return send(res, 404, { error: 'Not found' });
+    }
 
     // Web Push: the page asks for the key, subscribes from a tap, and sends the subscription here.
     if (p === '/api/push/key' && method === 'GET') return send(res, 200, { enabled: push.enabled, publicKey: push.publicKey, subscribed: db.listPush(uid).length });
@@ -287,7 +303,7 @@ export function createApp(env = process.env, { db, notifier, fetchOpts, finder =
     });
   });
 
-  return { server, db, notifier, auth };
+  return { server, db, notifier, auth, remoteBrowser };
 }
 
 function securityHeaders(env) {

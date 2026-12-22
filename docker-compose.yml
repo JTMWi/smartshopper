@@ -11,6 +11,10 @@ services:
     # Packages -> smartshopper -> Package settings -> Change visibility), or
     # run `docker login ghcr.io` with a token that has read:packages.
     # image: ghcr.io/jtmwi/smartshopper:latest
+    # For the in-app browser use the larger image with Chrome instead, and
+    # uncomment shm_size below (Chrome needs the shared memory):
+    # image: ghcr.io/jtmwi/smartshopper:browser
+    # shm_size: 1gb
     container_name: smartshopper
     restart: unless-stopped
     env_file: .env

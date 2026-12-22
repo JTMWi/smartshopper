@@ -4,14 +4,16 @@ import http from 'node:http';
 import { createApp } from '../../server.js';
 import { openMemoryDb } from '../../lib/db.js';
 import { buildNotifier } from '../../lib/notify.js';
+import { createRemoteBrowser } from '../../lib/remote-browser.js';
 import { zalandoPage, bijenkorfPage, dressElsewherePage, sandroElsewherePage, aboutYouPage, noProductPage } from '../fixtures/pages.js';
 
 export const PASSWORD = 'ui-test-password';
 
-export async function startStack(envOverrides = {}, { host = '127.0.0.1' } = {}) {
+export async function startStack(envOverrides = {}, { host = '127.0.0.1', browser = false } = {}) {
   const shop = { price: '179.99', outOfStock: [], otherPrice: '169.99', otherOutOfStock: [] };
   const shopServer = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
+    if (req.url.startsWith('/browse')) return res.end(`<!doctype html><html><head><title>Stand-in shop</title><style>body{font:20px sans-serif;margin:0}a,input{display:block;height:80px;line-height:80px;width:100%;font-size:24px}#out{height:60px}.tall{height:2000px}</style></head><body><a id="dress" href="/other-dress">Green dress</a><input id="q" aria-label="Search"><div id="out"></div><a id="away" href="https://example.com/">Leave the shop</a><div class="tall"></div><p id="bottom">Bottom of the page</p><script>q.addEventListener('keydown',e=>{if(e.key==='Enter')out.textContent='Searched: '+q.value})</script></body></html>`);
     if (req.url.startsWith('/dress')) return res.end(zalandoPage({ price: shop.price, outOfStock: shop.outOfStock }));
     if (req.url.startsWith('/odd-dress')) return res.end(dressElsewherePage({ gtins: false, name: 'Wollen trui', brand: 'Other', color: 'rood' }));
     if (req.url.startsWith('/other-dress')) return res.end(dressElsewherePage({ price: shop.otherPrice, outOfStock: shop.otherOutOfStock }));
@@ -31,12 +33,14 @@ export async function startStack(envOverrides = {}, { host = '127.0.0.1' } = {})
   await new Promise((r) => ntfyServer.listen(0, '127.0.0.1', r));
   const shopBase = `http://127.0.0.1:${shopServer.address().port}`;
   const notifier = buildNotifier({ NTFY_URL: `http://127.0.0.1:${ntfyServer.address().port}/dorina` });
-  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...envOverrides }, { db: openMemoryDb(), notifier, finder: async () => ({ candidates: [{ shop: 'About You', name: 'Cocktailjurk', brand: 'Swing', color: 'Groen', url: `${shopBase}/other-dress`, source: 'barcode', match: { level: 'certain', score: 1, same: ['same barcode (GTIN) for this size'], differ: [] } }] }), fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
+  const remoteBrowser = browser ? createRemoteBrowser({ extraHosts: ['127.0.0.1'], log: { warn() {}, error() {}, info() {} } }) : undefined;
+  const { server } = createApp({ APP_PASSWORD: PASSWORD, COOKIE_SECURE: 'false', ...(browser ? { IN_APP_BROWSER: 'true' } : {}), ...envOverrides }, { db: openMemoryDb(), notifier, remoteBrowser, finder: async () => ({ candidates: [{ shop: 'About You', name: 'Cocktailjurk', brand: 'Swing', color: 'Groen', url: `${shopBase}/other-dress`, source: 'barcode', match: { level: 'certain', score: 1, same: ['same barcode (GTIN) for this size'], differ: [] } }] }), fetchOpts: { allowHosts: ['127.0.0.1'] }, log: { warn() {}, error() {}, info() {} } });
   await new Promise((r) => server.listen(0, host, r));
   const base = `http://${host}:${server.address().port}`;
   return {
     base, shopBase, shop, pushes,
-    stop: () => { server.close(); shopServer.close(); ntfyServer.close(); },
+    remotePage: () => remoteBrowser.pageOf(1),
+    stop: async () => { await remoteBrowser?.shutdown(); server.close(); shopServer.close(); ntfyServer.close(); },
   };
 }
 

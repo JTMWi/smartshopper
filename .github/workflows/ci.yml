@@ -37,6 +37,14 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:3000/api/session && break; sleep 1; done
           curl -fs http://127.0.0.1:3000/api/session | grep -q loggedIn
           docker logs smartshopper-ci
+      - run: docker build -f Dockerfile.browser -t tracker:ci-browser .
+      - name: Browser container starts and Chrome launches
+        run: |
+          docker run -d --name smartshopper-ci-browser --shm-size=1g -e APP_PASSWORD=ci-only-password -p 3001:3000 tracker:ci-browser
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:3001/api/session && break; sleep 1; done
+          curl -fs http://127.0.0.1:3001/api/session | grep -q '"browser":true'
+          docker exec smartshopper-ci-browser node -e "import('playwright').then(async ({chromium})=>{const b=await chromium.launch();console.log('chrome',b.version());await b.close()})"
+          docker logs smartshopper-ci-browser
       - name: Publish image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
@@ -45,5 +53,7 @@ jobs:
           IMAGE=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
           docker tag tracker:ci "$IMAGE:latest"
           docker tag tracker:ci "$IMAGE:${{ github.sha }}"
+          docker tag tracker:ci-browser "$IMAGE:browser"
           docker push "$IMAGE:latest"
           docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:browser"
