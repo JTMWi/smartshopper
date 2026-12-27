@@ -366,30 +366,68 @@ function bvPaint(state) {
   bv.open = !!state?.open;
   $('#bv-view').hidden = !bv.open;
   bvShowTarget();
-  clearInterval(bv.timer);
-  if (!bv.open) return;
+  if (!bv.open) { clearTimeout(bv.timer); bv.looping = false; return; }
+  bvShowState(state);
+  bvHot();
+}
+
+function bvShowState(state) {
   bv.url = state.url;
+  bv.stateAt = Date.now();
   $('#bv-where').textContent = `${state.title || ''} · ${state.url}`;
   if (state.blocked) msg('#bv-msg', state.blocked, 'bad');
-  bvShot();
-  bv.timer = setInterval(bvPoll, 2000);
 }
 
-// Pages keep changing after an action (loading, a refused link): follow along.
-async function bvPoll() {
-  if (document.hidden || !$('#browse').open || bv.busy) return;
+// The picture follows the page: several times a second for a while after every action
+// (pages keep loading), then slowly while nothing happens.
+function bvHot(ms = 8000) {
+  bv.hotUntil = Date.now() + ms;
+  clearTimeout(bv.timer);
+  if (!bv.looping) { bv.looping = true; bvTick(); } else if (!bv.ticking) bvTick();
+}
+
+async function bvTick() {
+  if (!bv.open) { bv.looping = false; return; }
+  bv.ticking = true;
+  const visible = !document.hidden && $('#browse').open;
+  const hot = Date.now() < bv.hotUntil;
   try {
-    const { state } = await api('/api/browser/state');
-    if (!state.open) return bvPaint(state);
-    bv.url = state.url;
-    $('#bv-where').textContent = `${state.title || ''} · ${state.url}`;
-    if (state.blocked) msg('#bv-msg', state.blocked, 'bad');
-    bvShot();
+    if (visible) {
+      await bvShot();
+      if (!bv.busy && Date.now() - (bv.stateAt || 0) > (hot ? 700 : 2000)) {
+        const { state } = await api('/api/browser/state');
+        if (!state.open) { bv.ticking = false; return bvPaint(state); }
+        bvShowState(state);
+      }
+    }
   } catch { /* the next tick tries again */ }
+  bv.ticking = false;
+  if (!bv.open) { bv.looping = false; return; }
+  bv.timer = setTimeout(bvTick, !visible ? 1000 : Date.now() < bv.hotUntil ? 120 : 2000);
 }
 
+/** Loads the next picture; resolves when it is on screen, so pictures never pile up. */
 function bvShot() {
-  $('#bv-shot').src = `/api/browser/shot?t=${Date.now()}`;
+  return new Promise((resolve) => {
+    const img = $('#bv-shot');
+    const done = () => { clearTimeout(t); img.removeEventListener('load', done); img.removeEventListener('error', done); resolve(); };
+    const t = setTimeout(done, 5000);
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
+    img.src = `/api/browser/shot?t=${Date.now()}`;
+  });
+}
+
+// Scrolling arrives in bursts (a wheel, a moving finger): send it as one step every 80 ms, not one request per event.
+function bvScroll(dy) {
+  bv.scrollBy = (bv.scrollBy || 0) + dy;
+  if (bv.scrollTimer) return;
+  bv.scrollTimer = setTimeout(() => {
+    const d = bv.scrollBy;
+    bv.scrollBy = 0;
+    bv.scrollTimer = null;
+    if (d) bvSend({ type: 'scroll', dy: d });
+  }, 80);
 }
 
 // Actions run one after the other, in the order they were made.
@@ -403,7 +441,7 @@ async function bvDo(ev) {
   try {
     const { state } = await api('/api/browser/input', { method: 'POST', body: ev });
     if (!state.blocked) msg('#bv-msg', '');
-    bvPaint(state);
+    if (state.open) { bvShowState(state); bvHot(); } else bvPaint(state);
   } catch (e) {
     msg('#bv-msg', e.message, 'bad');
   } finally {
@@ -427,18 +465,25 @@ async function initBrowser() {
   const img = $('#bv-shot');
   let down = null;
   const point = (e) => { const r = img.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * bv.viewport.width, y: ((e.clientY - r.top) / r.height) * bv.viewport.height, scale: bv.viewport.height / r.height }; };
-  img.addEventListener('pointerdown', (e) => { down = { ...point(e), cy: e.clientY }; img.setPointerCapture?.(e.pointerId); });
+  img.addEventListener('pointerdown', (e) => { down = { ...point(e), cy: e.clientY, last: e.clientY, moved: false }; img.setPointerCapture?.(e.pointerId); });
+  // A moving finger scrolls the page while it moves, the way it would on the phone; a tap clicks.
+  img.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    if (!down.moved && Math.abs(e.clientY - down.cy) <= 12) return;
+    down.moved = true;
+    bvScroll(-(e.clientY - down.last) * down.scale * 2);
+    down.last = e.clientY;
+  });
   img.addEventListener('pointerup', (e) => {
     if (!down) return;
-    const moved = e.clientY - down.cy;
     const start = down;
     down = null;
-    // A swipe scrolls the page the way a finger would; a tap clicks.
-    if (Math.abs(moved) > 12) bvSend({ type: 'scroll', dy: -moved * start.scale * 2 });
+    if (start.moved) bvScroll(-(e.clientY - start.last) * start.scale * 2);
+    else if (Math.abs(e.clientY - start.cy) > 12) bvScroll(-(e.clientY - start.cy) * start.scale * 2);
     else bvSend({ type: 'click', x: start.x, y: start.y });
   });
   img.addEventListener('pointercancel', () => { down = null; });
-  img.addEventListener('wheel', (e) => { e.preventDefault(); bvSend({ type: 'scroll', dy: e.deltaY }); }, { passive: false });
+  img.addEventListener('wheel', (e) => { e.preventDefault(); bvScroll(e.deltaY); }, { passive: false });
   $('#bv-view').addEventListener('click', async (ev) => {
     const a = ev.target.closest('[data-bv]')?.dataset.bv;
     if (a === 'back') bvSend({ type: 'back' });
